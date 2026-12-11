@@ -1,0 +1,359 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TranslationMode {
+  FIXED
+  BIDIRECTIONAL
+}
+
+enum MeetingStatus {
+  PREPARING
+  AWAITING_PERMISSION
+  CONNECTING
+  RECORDING
+  PAUSED
+  RECONNECTING
+  FINISHING
+  COMPLETED
+  RECOVERABLE_FAILURE
+  FATAL_FAILURE
+}
+
+enum AudioSource {
+  MICROPHONE
+  SHARED
+  MIXED
+}
+
+enum TranscriptionStatus {
+  IDLE
+  ACTIVE
+  PAUSED
+  COMPLETED
+  FAILED
+}
+
+enum TranslationStatus {
+  IDLE
+  ACTIVE
+  PAUSED
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+enum UploadStatus {
+  PENDING
+  UPLOADING
+  CONFIRMED
+  FAILED
+}
+
+enum AudioSyncStatus {
+  IDLE
+  SYNCING
+  COMPLETE
+  INCOMPLETE
+}
+
+enum MinutesStatus {
+  DRAFT
+  REVIEWED
+}
+
+enum ShareArtifactType {
+  MINUTES
+  SUMMARY
+}
+
+enum UsageUnit {
+  SECONDS
+  BYTES
+  COUNT
+  TOKENS
+}
+
+/// Conta individual. Organização/equipe fica para schema futuro.
+model User {
+  id                 String    @id @default(cuid())
+  name               String
+  email              String    @unique
+  passwordHash       String
+  preferredLanguage  String    @default("pt-BR")
+  timezone           String    @default("America/Sao_Paulo")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  sessions           Session[]
+  passwordResetTokens PasswordResetToken[]
+  meetings           Meeting[]
+  usageEvents        UsageEvent[]
+  shareLinksCreated  ShareLink[] @relation("ShareLinkCreator")
+  auditLogs          AuditLog[]
+  entitlement        UserEntitlement?
+
+  @@index([createdAt])
+}
+
+/// Plano interno — sem gateway de pagamento na V1.
+model Plan {
+  id                         String   @id @default(cuid())
+  code                       String   @unique
+  name                       String
+  /// null = ilimitado
+  monthlyMeetingSecondsLimit Int?
+  monthlyAiTokensLimit       Int?
+  monthlyStorageBytesLimit   BigInt?
+  monthlyExportCountLimit    Int?
+  monthlyShareLinkLimit      Int?
+  active                     Boolean  @default(true)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  entitlements UserEntitlement[]
+}
+
+model UserEntitlement {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  planId      String
+  periodStart DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([planId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  userAgent String?
+  ipHash    String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Meeting {
+  id                  String              @id @default(cuid())
+  userId              String
+  title               String
+  sourceMode          TranslationMode
+  sourceLanguage      String?
+  targetLanguage      String?
+  languageA           String?
+  languageB           String?
+  status              MeetingStatus       @default(PREPARING)
+  audioSource         AudioSource         @default(MICROPHONE)
+  recordingEnabled    Boolean             @default(true)
+  translationEnabled  Boolean             @default(true)
+  consentAcceptedAt   DateTime
+  startedAt           DateTime?
+  endedAt             DateTime?
+  durationSeconds     Int                 @default(0)
+  transcriptionStatus TranscriptionStatus @default(IDLE)
+  translationStatus   TranslationStatus   @default(IDLE)
+  audioSyncStatus     AudioSyncStatus     @default(IDLE)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  segments   TranscriptSegment[]
+  speakers   Speaker[]
+  audioFiles AudioFile[]
+  summaries  MeetingSummary[]
+  minutes    MeetingMinutes[]
+  usageEvents UsageEvent[]
+  shareLinks ShareLink[]
+  auditLogs  AuditLog[]
+
+  @@index([userId, createdAt])
+  @@index([userId, status])
+  @@index([userId, startedAt])
+}
+
+model TranscriptSegment {
+  id                           String   @id @default(cuid())
+  meetingId                    String
+  sequence                     Int
+  sourceText                   String
+  translatedText               String   @default("")
+  sourceLanguage               String
+  targetLanguage               String
+  languageDetectionConfidence  Float?
+  speakerLabel                 String?
+  speakerId                    String?
+  startMs                      Int?
+  endMs                        Int?
+  isFinal                      Boolean  @default(true)
+  editedAt                     DateTime?
+  createdAt                    DateTime @default(now())
+
+  meeting Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  speaker Speaker? @relation(fields: [speakerId], references: [id], onDelete: SetNull)
+
+  @@unique([meetingId, sequence])
+  @@index([meetingId, isFinal])
+}
+
+model Speaker {
+  id          String   @id @default(cuid())
+  meetingId   String
+  label       String
+  displayName String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  meeting  Meeting             @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  segments TranscriptSegment[]
+
+  @@unique([meetingId, label])
+  @@index([meetingId])
+}
+
+model AudioFile {
+  id           String       @id @default(cuid())
+  meetingId    String
+  partNumber   Int
+  clientPartId String?
+  objectKey    String       @unique
+  mimeType     String
+  sizeBytes    BigInt
+  durationMs   Int?
+  checksum     String?
+  uploadStatus UploadStatus @default(PENDING)
+  attemptCount Int          @default(0)
+  lastError    String?
+  confirmedAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, partNumber])
+  @@index([meetingId, uploadStatus])
+  @@index([meetingId, clientPartId])
+}
+
+model MeetingSummary {
+  id           String   @id @default(cuid())
+  meetingId    String
+  version      Int
+  summaryText  String
+  topics       Json     @default("[]")
+  decisions    Json     @default("[]")
+  actionItems  Json     @default("[]")
+  openQuestions Json    @default("[]")
+  risks        Json     @default("[]")
+  provider     String?
+  model        String?
+  createdAt    DateTime @default(now())
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, version])
+  @@index([meetingId])
+}
+
+model MeetingMinutes {
+  id           String        @id @default(cuid())
+  meetingId    String
+  version      Int
+  content      Json
+  renderedText String
+  status       MinutesStatus @default(DRAFT)
+  provider     String?
+  model        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, version])
+  @@index([meetingId])
+}
+
+model UsageEvent {
+  id        String    @id @default(cuid())
+  userId    String
+  meetingId String?
+  eventType String
+  quantity  Decimal   @db.Decimal(20, 6)
+  unit      UsageUnit
+  provider  String?
+  model     String?
+  metadata  Json?
+  occurredAt DateTime @default(now())
+  createdAt DateTime  @default(now())
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meeting Meeting? @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+
+  @@index([userId, occurredAt])
+  @@index([userId, eventType, occurredAt])
+  @@index([meetingId])
+}
+
+model ShareLink {
+  id              String            @id @default(cuid())
+  meetingId       String
+  artifactType    ShareArtifactType
+  artifactId      String?
+  artifactVersion Int?
+  tokenHash       String            @unique
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdAt       DateTime          @default(now())
+  createdByUserId String
+
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("ShareLinkCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@index([expiresAt])
+  @@index([createdByUserId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  meetingId String?
+  action    String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user    User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  meeting Meeting? @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([meetingId, createdAt])
+  @@index([action, createdAt])
+}

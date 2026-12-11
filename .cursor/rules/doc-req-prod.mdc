@@ -1,0 +1,668 @@
+# LINGVYA — Documento de Requisitos do Produto
+**Arquivo:** `doc-req-prod.mdc`  
+**Produto:** LINGVYA  
+**Tipo:** Aplicação web responsiva / PWA  
+**Status:** Especificação inicial para desenvolvimento  
+**Idioma padrão da interface:** Português (Brasil)
+
+---
+
+## 1. Visão geral
+
+O LINGVYA é uma aplicação web para captura de áudio de reuniões, transcrição de fala em tempo real, tradução entre dois idiomas simultaneamente, armazenamento seguro das gravações e geração assistida por IA de resumos e atas.
+
+A aplicação será desenvolvida em **Next.js + TypeScript**, executada em navegadores modernos de computadores, tablets e celulares Android/iPhone. Deve oferecer experiência visual e de navegação semelhante à de um aplicativo nativo por meio de uma **PWA**, sem exigir inicialmente desenvolvimento ou publicação de aplicativos nativos nas lojas Apple ou Google.
+
+O produto deve permitir que o usuário:
+1. Escolha entre tradução com idiomas fixos (origem → destino) e tradução bidirecional.
+2. Configure os dois idiomas da reunião e, no modo bidirecional, permita identificar qual dos idiomas está sendo falado em cada segmento, quando a tecnologia suportar.
+3. Escolha a fonte de áudio disponível no navegador.
+4. Inicie, pause, retome e encerre uma reunião.
+5. Veja a transcrição original e a tradução associada em tempo real.
+6. Grave e armazene o áudio da reunião.
+7. Consulte reuniões anteriores, transcrições e gravações.
+8. Identifique locutores/participantes quando houver suporte técnico, sem presumir identidade civil.
+9. Gere resumo, decisões, tarefas, responsáveis, prazos e ata.
+10. Edite, exporte e compartilhe resultados por acesso privado controlado.
+
+## 2. Objetivos e princípios
+
+- Priorizar uma experiência mobile-first, acessível e simples.
+- Não exigir app nativo para a primeira versão.
+- Não expor chaves de API no navegador.
+- Não perder gravações já confirmadas por falhas de rede.
+- Separar captura, transcrição, tradução, persistência e geração de documentos.
+- Permitir evolução para planos, equipes e cobrança sem reescrever o domínio.
+- Tratar o conteúdo das reuniões como informação privada e potencialmente confidencial.
+- Exibir claramente quando uma transcrição/tradução for parcial, estiver atrasada ou tiver falhado.
+- Oferecer dois modos de tradução: idiomas fixos e bidirecional.
+- Medir consumo de minutos e uso de IA desde a V1, preparando limites e planos futuros.
+
+## 3. Plataformas e limites do navegador
+
+### 3.1 Plataformas-alvo
+- Desktop: Chrome, Edge, Firefox e Safari em versões modernas.
+- Android: Chrome e navegadores compatíveis com APIs web necessárias.
+- iPhone/iPad: Safari e navegadores compatíveis com as limitações do iOS.
+- Instalação opcional na tela inicial por PWA, quando suportada.
+
+### 3.2 Fontes de áudio
+A interface deve oferecer opções conforme as capacidades detectadas:
+- **Microfone:** via `getUserMedia`.
+- **Áudio compartilhado do navegador/tela:** via `getDisplayMedia`, quando o navegador e a superfície compartilhada disponibilizarem faixa de áudio.
+- **Microfone + áudio compartilhado:** mixagem via Web Audio API, quando ambas as fontes estiverem disponíveis.
+- **Arquivo de áudio:** importação posterior para transcrição assíncrona, se habilitada.
+
+Não prometer captura universal do áudio interno de outros aplicativos. Em celulares, a fonte principal será o microfone. Captura de áudio de Teams, Zoom, Meet ou outros aplicativos depende do navegador, sistema operacional, permissão e forma como a reunião está sendo executada. A aplicação deve explicar essa limitação antes de iniciar.
+
+### 3.3 Requisitos técnicos de captura
+- Solicitar permissões somente após ação explícita do usuário.
+- Usar HTTPS em produção.
+- Detectar suporte a `MediaRecorder`, `getUserMedia`, `getDisplayMedia` e codecs disponíveis.
+- Tratar revogação de permissão, dispositivo desconectado, faixa encerrada e suspensão da aba.
+- Não presumir que a gravação continuará em segundo plano no iOS.
+- Exibir aviso se o usuário trocar de aplicativo, bloquear a tela ou fechar a aba e isso puder interromper a captura.
+- Testar formatos MIME dinamicamente; não fixar `audio/webm` como universal.
+- Liberar tracks, AudioContext e conexões ao encerrar.
+
+## 4. Perfis e acesso
+
+### 4.1 Usuário
+- Cadastro, login e logout.
+- Recuperação de senha.
+- Visualização e edição de perfil.
+- Preferências de idioma e fuso horário.
+- Acesso somente às próprias reuniões, salvo compartilhamento explicitamente implementado.
+
+### 4.2 Preparação para equipes
+Modelar o domínio para futura organização/empresa, membros, papéis e permissões. Não implementar compartilhamento público sem requisito explícito e controles de segurança.
+
+## 5. Funcionalidades
+
+### 5.1 Autenticação
+- Login por e-mail e senha.
+- Hash seguro de senha, caso autenticação local seja utilizada.
+- Sessões seguras com cookies HTTP-only, Secure e SameSite apropriado.
+- Rotas privadas protegidas no servidor.
+- Rate limit em login e recuperação de senha.
+- Nunca armazenar senha em texto puro.
+
+### 5.2 Dashboard
+Exibir:
+- Ação principal “Nova reunião”.
+- Reuniões recentes.
+- Total de reuniões.
+- Minutos transcritos no período.
+- Atalhos para histórico e configurações.
+- Estados vazios e mensagens de erro úteis.
+
+### 5.3 Nova reunião
+Campos:
+- Título (opcional; sugerir título automático após a reunião).
+- Modo de tradução:
+  - **Idiomas fixos:** o usuário escolhe idioma de origem e idioma de destino; a tradução segue sempre essa direção.
+  - **Bidirecional:** o usuário escolhe dois idiomas (A e B); o sistema identifica o idioma de cada fala/segmento e apresenta o original e sua tradução para o outro idioma.
+- Idioma de origem no modo fixo: idioma selecionado ou detecção automática, se o provedor/modelo suportar.
+- Idioma de destino no modo fixo.
+- Idiomas A e B no modo bidirecional.
+- Detecção automática do idioma por segmento somente quando suportada e com confiança suficiente; caso contrário, sinalizar idioma não identificado e permitir correção manual.
+- Fonte de áudio.
+- Opção de gravar áudio.
+- Opção de tradução simultânea.
+- Opção de identificar locutores (diarização), somente se suportada e habilitada.
+- Opção de registrar nomes/apelidos manualmente para associar aos rótulos de locutor, sem inferir identidade pela voz.
+- Aviso de privacidade e consentimento dos participantes.
+
+A lista de idiomas deve ser centralizada em configuração e conter somente idiomas efetivamente suportados pela estratégia/modelo selecionado. Não afirmar suporte a um idioma sem validar no provedor.
+
+### 5.4 Sala de reunião ao vivo
+Estados:
+- Preparando.
+- Aguardando permissão.
+- Conectando.
+- Gravando/transcrevendo.
+- Pausada.
+- Reconectando.
+- Finalizando.
+- Concluída.
+- Falha recuperável.
+- Falha não recuperável.
+
+Controles:
+- Iniciar.
+- Pausar e retomar.
+- Encerrar.
+- Silenciar/parar microfone, sem confundir isso com pausa da reunião.
+- Alternar visualização original/tradução.
+- Ajustar tamanho da fonte.
+- Copiar transcrição.
+- Indicador de tempo.
+- Indicadores separados de microfone, áudio compartilhado, conexão e gravação.
+
+Visualização:
+- Texto original e tradução associados ao mesmo segmento.
+- Segmentos parciais diferenciados visualmente dos segmentos finais.
+- Identificador de locutor e horário, quando disponíveis.
+- No modo bidirecional, mostrar o idioma detectado em cada segmento e a tradução para o outro idioma.
+- Permitir corrigir manualmente o idioma detectado e o rótulo/nome do locutor, preservando o texto original e registrando a edição.
+- Rolagem automática configurável; permitir travar a rolagem para consultar trechos anteriores.
+- Não duplicar segmentos quando eventos forem reenviados após reconexão.
+
+### 5.5 Transcrição e tradução
+Modos obrigatórios de operação:
+- **Modo fixo:** um idioma de origem e um idioma de destino escolhidos antes da reunião. Todo segmento reconhecido na origem é traduzido para o destino.
+- **Modo bidirecional:** dois idiomas são configurados. Para cada fala, o sistema detecta se o segmento está no idioma A ou B e traduz para o outro idioma. A direção é determinada por segmento, não pela ordem dos participantes.
+- A interface deve identificar claramente o modo ativo, os idiomas configurados e, quando disponível, o idioma detectado por segmento.
+- Não assumir que o provedor Realtime oferece detecção robusta de idioma, diarização ou tradução bidirecional nativa. Validar cada capacidade na documentação vigente e em testes reais.
+- Se a detecção automática não for confiável ou não estiver disponível, oferecer fallback explícito: seleção manual do idioma da fala, configuração por participante/canal quando aplicável, ou processamento dos segmentos finais por serviço de identificação/tradução. Não ocultar a incerteza.
+- Manter campos separados para idioma detectado, idioma de destino daquele segmento, texto original e texto traduzido.
+
+- Receber eventos parciais e finais do serviço de IA.
+- Associar texto original e tradução pelo identificador/ordem do segmento.
+- Preservar texto original sem sobrescrever por tradução.
+- Salvar segmentos finais no PostgreSQL.
+- Controlar sequência por reunião.
+- Registrar timestamps relativos ao início da reunião quando disponíveis.
+- Tratar reconexão e reprocessamento com idempotência.
+- Mostrar estado de atraso/indisponibilidade.
+- Permitir edição manual posterior, mantendo registro de que houve edição.
+
+**Arquitetura recomendada:** navegador conecta ao serviço Realtime usando mecanismo seguro suportado pelo provedor (por exemplo, WebRTC com credencial efêmera criada pelo backend). A chave permanente do provedor permanece exclusivamente no servidor. A implementação deve seguir a documentação vigente do provedor e não inventar endpoints, eventos ou nomes de modelos.
+
+Se a tradução contínua direta não estiver disponível para a combinação de idiomas, implementar estratégia alternativa documentada: transcrição em tempo real e tradução dos segmentos finais por serviço de tradução/LLM, preservando a ordem e evitando bloquear a captura.
+
+### 5.6 Gravação e armazenamento de áudio
+- Gravar localmente no navegador enquanto a reunião estiver ativa.
+- Dividir gravações em partes de duração configurável (valor inicial sugerido: 60 segundos).
+- Enviar partes para DigitalOcean Spaces por upload direto com URL pré-assinada.
+- Backend cria a autorização e valida usuário, reunião, tamanho, MIME e chave de objeto.
+- Registrar cada parte no PostgreSQL após confirmação do upload.
+- Permitir retentativa de partes que falharem.
+- Não considerar parte armazenada até confirmar o upload.
+- Implementar limpeza de partes temporárias/órfãs.
+- Armazenar bucket privado; fornecer acesso por URL assinada com validade curta.
+- Nunca tornar gravações públicas por padrão.
+- Registrar tamanho, duração, MIME, checksum quando disponível, ordem e chave do objeto.
+- Permitir reprodução por URL assinada.
+- Implementar política de retenção configurável e exclusão definitiva solicitada pelo usuário.
+
+Observação: segmentos de `MediaRecorder` podem depender do contexto de gravação e do codec. Validar a possibilidade de reprodução/concatenação das partes no backend. Não concatenar bytes de formatos sem garantir compatibilidade. A arquitetura deve preservar metadados e permitir reconstrução ou reprodução sequencial.
+
+### 5.7 Histórico de reuniões
+Filtros:
+- Texto do título/transcrição.
+- Intervalo de datas.
+- Idiomas.
+- Status.
+- Ordenação por data.
+
+Ações:
+- Abrir reunião.
+- Reproduzir áudio.
+- Consultar transcrição.
+- Consultar tradução.
+- Gerar/regenerar resumo.
+- Gerar/regenerar ata.
+- Editar título.
+- Excluir reunião e arquivos associados, respeitando política de retenção.
+
+### 5.8 Resumo com IA
+Gerar resumo a partir da transcrição final, não de texto parcial. Permitir:
+- Resumo executivo.
+- Principais assuntos.
+- Decisões.
+- Pendências.
+- Próximas ações.
+- Dúvidas em aberto.
+- Riscos e pontos de atenção.
+
+A IA não deve inventar participantes, decisões, responsáveis, datas ou prazos. Quando a informação não estiver explícita, usar “Não identificado na transcrição” ou deixar em branco. Diferenciar fatos mencionados de inferências.
+
+### 5.9 Ata de reunião
+Gerar documento estruturado com:
+- Título.
+- Data, horário e duração.
+- Participantes identificados ou “não identificados”.
+- Objetivo/contexto.
+- Pauta/assuntos discutidos.
+- Resumo por assunto.
+- Decisões tomadas.
+- Plano de ação: tarefa, responsável, prazo e status.
+- Pendências e pontos em aberto.
+- Encerramento.
+
+Permitir edição manual, salvamento de versões e exportação. A ata deve indicar que foi gerada com auxílio de IA e precisa de revisão humana antes de uso oficial.
+
+### 5.10 Exportação
+Primeira versão:
+- Copiar texto.
+- Exportar transcrição e ata em PDF e DOCX (Word), com layout legível, título, data, idiomas e identificação de que o conteúdo foi gerado/assistido por IA quando aplicável.
+- Download do áudio original, sujeito à autorização do usuário e à política de retenção.
+- Exportar dados da reunião em formato estruturado (JSON) para portabilidade, se habilitado.
+- Garantir que a exportação respeite permissões e não exponha reuniões de outros usuários.
+
+### 5.11 Compartilhamento privado de atas e resultados
+- Permitir criar link privado para uma ata ou resultado selecionado, somente por ação explícita do proprietário.
+- O link deve usar token aleatório de alta entropia; armazenar somente hash do token no banco.
+- Permitir definir validade/expiração, revogar link e, se viável, senha adicional.
+- Compartilhar somente o artefato selecionado, nunca a reunião inteira por padrão.
+- Não permitir acesso ao áudio ou à transcrição completa por meio do link de ata, salvo opção separada e consentimento explícito.
+- Registrar criação, acesso e revogação em auditoria sem registrar o token em logs.
+- Exibir aviso de que qualquer pessoa com o link poderá acessar o conteúdo durante sua validade, conforme as permissões configuradas.
+
+### 5.12 Pesquisa
+- Pesquisa textual em títulos e transcrições.
+- PostgreSQL Full Text Search como primeira implementação.
+- Preparar arquitetura para embeddings/busca semântica futura, sem exigir isso na V1.
+
+### 5.13 Configurações
+- Idioma padrão.
+- Idioma de destino padrão.
+- Modo de tradução padrão (fixo ou bidirecional).
+- Par de idiomas padrão para tradução bidirecional.
+- Preferência de exibição (lado a lado ou original acima da tradução).
+- Tamanho da fonte.
+- Rolagem automática.
+- Gravação de áudio habilitada por padrão ou não.
+- Preferências de privacidade e retenção.
+- Gerenciamento de conta.
+
+## 5.14 Identificação de locutores e participantes
+- Implementar diarização (segmentação por locutor) somente quando suportada pelo provedor/fluxo escolhido.
+- Usar rótulos neutros como “Locutor 1”, “Locutor 2”; não identificar pessoas reais pela biometria da voz.
+- Permitir ao usuário renomear rótulos manualmente (ex.: “Participante A”), com trilha de edição.
+- Associar cada segmento ao locutor quando houver resultado confiável; manter locutor como desconhecido quando não houver.
+- Informar limitações: sobreposição de vozes, ruído, microfones compartilhados e mudanças de dispositivo podem reduzir a precisão.
+- Não tornar diarização requisito para que transcrição/gravação funcione.
+
+## 5.15 Recuperação de gravações e continuidade
+- Implementar gravação em partes e fila de uploads pendentes, com identificador estável, número de parte, checksum quando disponível e estado de envio.
+- Persistir metadados e, quando tecnicamente seguro/suportado, partes pendentes no armazenamento local (por exemplo IndexedDB) até confirmação do upload.
+- Retomar uploads pendentes após reconexão/reabertura quando os dados locais ainda estiverem disponíveis.
+- Exibir claramente partes confirmadas, pendentes, em falha e recuperadas; permitir retentar e baixar o que ainda estiver localmente disponível.
+- Nunca afirmar que uma parte está salva na nuvem antes da confirmação do Spaces.
+- Se a aba for encerrada, o navegador for suspenso ou o sistema operacional encerrar o processo, a recuperação local não é garantida. Explicar essa limitação, especialmente no iOS, e recomendar manter a tela/sessão ativa durante reuniões importantes.
+- A reunião deve poder ser finalizada mesmo com uploads pendentes; marcar o estado de sincronização como incompleto até resolver as partes.
+- Criar rotina de reconciliação entre partes registradas no banco e objetos existentes no Spaces, além de limpeza segura de órfãos.
+
+## 5.16 Medição de consumo e preparação comercial
+- Registrar uso por reunião: duração capturada, minutos efetivamente enviados/transcritos, minutos traduzidos, chamadas/tokens de IA quando disponíveis, tamanho de áudio armazenado e operações de exportação/compartilhamento relevantes.
+- Diferenciar duração da reunião de minutos faturáveis/consumidos; definir regra de cálculo em configuração e documentá-la.
+- Criar limites configuráveis por usuário/organização e período, mas permitir iniciar com limites desativados ou valores internos de teste.
+- Alertar o usuário antes de atingir limites e informar comportamento ao excedê-los (bloquear nova reunião, permitir conclusão da reunião em andamento ou solicitar upgrade), conforme política definida.
+- Não interromper abruptamente uma gravação em andamento sem aviso e política explícita.
+- Preparar entidades de plano/entitlement e eventos de uso para futura cobrança; não integrar gateway de pagamento na V1 sem decisão explícita.
+- Não confiar em contadores enviados pelo navegador: calcular/validar consumo no servidor a partir de eventos e metadados confiáveis.
+
+## 6. Modelo de dados recomendado
+
+Usar PostgreSQL e Prisma. O schema final deve incluir, no mínimo:
+
+### User
+- id UUID/cuid.
+- name.
+- email único.
+- passwordHash, se autenticação local.
+- preferredLanguage.
+- timezone.
+- createdAt/updatedAt.
+
+### Meeting
+- id.
+- userId.
+- title.
+- sourceLanguage.
+- targetLanguage.
+- sourceMode (FIXED ou BIDIRECTIONAL).
+- sourceLanguage e targetLanguage opcionais conforme o modo.
+- languageA e languageB opcionais para o modo bidirecional.
+- status.
+- startedAt.
+- endedAt.
+- durationSeconds.
+- recordingEnabled.
+- transcriptionStatus.
+- translationStatus.
+- createdAt/updatedAt.
+
+### TranscriptSegment
+- id.
+- meetingId.
+- sequence único por reunião.
+- sourceText.
+- translatedText.
+- sourceLanguage (idioma detectado/original do segmento).
+- targetLanguage (idioma para o qual aquele segmento foi traduzido).
+- languageDetectionConfidence opcional.
+- speakerLabel opcional.
+- speakerId opcional.
+- startMs/endMs.
+- isFinal.
+- editedAt opcional.
+- createdAt.
+
+### Speaker (recomendado)
+- id.
+- meetingId.
+- label (ex.: Locutor 1).
+- displayName opcional, definido manualmente pelo usuário.
+- createdAt/updatedAt.
+
+### AudioFile
+- id.
+- meetingId.
+- partNumber.
+- objectKey único.
+- mimeType.
+- sizeBytes BIGINT.
+- durationMs.
+- checksum opcional.
+- uploadStatus.
+- createdAt.
+
+### MeetingSummary
+- id.
+- meetingId.
+- version.
+- summaryText.
+- topics JSONB.
+- decisions JSONB.
+- actionItems JSONB.
+- openQuestions JSONB.
+- model/provider metadata sem segredos.
+- createdAt.
+
+### MeetingMinutes
+- id.
+- meetingId.
+- version.
+- content estruturado JSONB ou campos normalizados.
+- renderedText.
+- status (DRAFT/REVIEWED).
+- createdAt/updatedAt.
+
+### UsageEvent / UsageAggregate (recomendado desde a V1)
+- id.
+- userId e meetingId opcionais conforme o tipo de evento.
+- eventType (captured_seconds, transcription_seconds, translation_seconds, ai_usage, storage_bytes, export, etc.).
+- quantity e unit.
+- provider/model metadata sem segredos.
+- occurredAt/createdAt.
+- Índices por usuário, reunião, tipo e período.
+
+### ShareLink (para compartilhamento privado)
+- id.
+- meetingId.
+- artifactType (por exemplo MINUTES ou SUMMARY).
+- artifactId/version conforme o desenho escolhido.
+- tokenHash único; nunca armazenar token em texto puro.
+- expiresAt, revokedAt e createdAt.
+- createdByUserId.
+
+### AuditLog (recomendado)
+- id.
+- userId.
+- meetingId opcional.
+- action.
+- metadata JSONB sem conteúdo sensível desnecessário.
+- createdAt.
+
+Regras:
+- Todas as tabelas de domínio devem ter chaves estrangeiras e índices.
+- Índices para `userId`, `meetingId`, datas, status e sequência.
+- Índices para eventos de consumo por usuário/tipo/período e links compartilhados por hash/expiração.
+- Exclusão de reunião deve tratar segmentos, resumos, atas e objetos de áudio.
+- Não armazenar o binário do áudio no PostgreSQL.
+
+## 7. API interna sugerida
+
+Os nomes podem ser ajustados, mas manter responsabilidades claras:
+
+- `POST /api/meetings` — criar reunião.
+- `GET /api/meetings` — listar reuniões do usuário.
+- `GET /api/meetings/:id` — detalhes, validando propriedade.
+- `PATCH /api/meetings/:id` — atualizar título/preferências permitidas.
+- `POST /api/meetings/:id/start` — registrar início.
+- `POST /api/meetings/:id/finish` — finalizar.
+- `POST /api/meetings/:id/segments` — persistir segmento final, idempotente.
+- `GET /api/meetings/:id/segments` — consultar segmentos paginados.
+- `POST /api/meetings/:id/audio/upload-url` — gerar URL pré-assinada.
+- `POST /api/meetings/:id/audio/confirm` — confirmar parte enviada.
+- `GET /api/meetings/:id/audio/:audioFileId/url` — URL assinada de reprodução.
+- `POST /api/meetings/:id/summary` — gerar resumo.
+- `POST /api/meetings/:id/minutes` — gerar ata.
+- `POST /api/meetings/:id/share-links` — criar link privado de artefato.
+- `DELETE /api/meetings/:id/share-links/:shareLinkId` — revogar link.
+- `GET /api/shared/:token` — consultar artefato autorizado por link, com validação de hash/expiração/revogação.
+- `GET /api/usage` — consultar consumo e limites do usuário.
+- `DELETE /api/meetings/:id` — excluir reunião e arquivos.
+
+Todas as rotas devem validar sessão, propriedade do recurso, payload com Zod, limites e rate limit. Não confiar em `userId` enviado pelo cliente.
+
+## 8. Arquitetura técnica
+
+### Frontend
+- Next.js App Router.
+- React.
+- TypeScript strict.
+- Tailwind CSS.
+- shadcn/ui.
+- Lucide React.
+- React Hook Form + Zod quando formulários justificarem.
+- PWA com manifest e service worker bem testados.
+
+### Backend
+- Route Handlers do Next.js.
+- Camada de serviços separada de componentes e rotas.
+- Prisma ORM.
+- PostgreSQL na VPS DigitalOcean.
+- OpenAI ou provedor equivalente encapsulado por interface de serviço.
+- DigitalOcean Spaces (API compatível com S3) para áudio.
+
+### Infraestrutura
+- VPS DigitalOcean com Docker/Compose.
+- Next.js em container.
+- PostgreSQL em container/serviço dedicado com volume persistente e backup.
+- Nginx ou proxy já utilizado na infraestrutura.
+- HTTPS obrigatório.
+- Spaces para objetos de áudio.
+- Logs, monitoramento e política de backup.
+
+### Organização sugerida
+```text
+src/
+  app/
+    (auth)/
+    (app)/
+    api/
+  components/
+    layout/
+    meeting/
+    transcript/
+    history/
+    summary/
+    ui/
+  hooks/
+  lib/
+    auth/
+    db/
+    audio/
+    storage/
+    ai/
+    validation/
+  services/
+    meetings/
+    transcription/
+    translation/
+    summaries/
+    minutes/
+  types/
+prisma/
+public/
+  icons/
+```
+
+## 9. Segurança e privacidade
+
+- Chaves permanentes somente no servidor.
+- Credenciais efêmeras e de escopo mínimo para conexões do navegador.
+- Autorização por usuário em toda leitura/escrita.
+- Bucket privado.
+- URLs assinadas com expiração curta.
+- Validação de tamanho, MIME e extensão; não confiar apenas no MIME enviado.
+- Rate limit para login, criação de sessão, upload e geração de IA.
+- Limites de duração/tamanho configuráveis.
+- Proteção contra IDOR.
+- Cookies seguros, CSRF conforme estratégia de autenticação.
+- Sanitização de conteúdo renderizado.
+- Logs sem tokens, chaves, áudio ou transcrição completa por padrão.
+- Consentimento dos participantes e aviso de gravação.
+- Termos de uso e política de privacidade antes de produção.
+- Procedimento de exportação e exclusão dos dados do usuário.
+- Backups criptografados e teste de restauração.
+
+## 10. Confiabilidade e tratamento de falhas
+
+- Estado de conexão visível.
+- Reconexão com backoff exponencial e limite.
+- Não duplicar segmentos em retentativas.
+- Fila local em memória/IndexedDB para partes de áudio pendentes, se compatível com o desenho de gravação.
+- Mostrar quantas partes foram enviadas e quantas estão pendentes.
+- Permitir finalizar reunião mesmo que a geração do resumo falhe.
+- Resumo/ata devem ser tarefas separadas da captura ao vivo.
+- Evitar bloquear a thread de captura por upload ou chamada de IA.
+- Telemetria de erros com identificador de correlação, sem conteúdo privado.
+
+## 11. Requisitos não funcionais
+
+- Mobile-first e responsivo.
+- Acessibilidade básica WCAG: contraste, foco, teclado, labels e mensagens.
+- Boa performance em redes móveis.
+- Paginação no histórico e segmentos.
+- Consultas indexadas.
+- Timezone armazenado/interpretado corretamente; timestamps persistidos em UTC.
+- Código tipado, modular e testável.
+- Testes unitários para serviços e validações.
+- Testes de integração para APIs e banco.
+- Testes E2E dos fluxos críticos.
+- Documentação de setup, variáveis, deploy, backup e recuperação.
+
+## 12. Experiência visual
+
+Direção visual:
+- Aplicativo profissional, moderno, limpo e mobile-first.
+- Navegação inferior no celular: Início, Gravar, Histórico e Configurações.
+- Navegação lateral no desktop.
+- Botão principal de gravação de fácil alcance.
+- Cartões com cantos arredondados, hierarquia clara e bom espaçamento.
+- Tema claro/escuro, se não comprometer o prazo da V1.
+- Cores devem ser centralizadas em tokens CSS, sem espalhar valores hexadecimais pelos componentes.
+- Interface em português do Brasil inicialmente, preparada para internacionalização.
+
+## 13. Critérios de aceite da V1
+
+1. Usuário consegue cadastrar-se e entrar.
+2. Usuário consegue criar reunião e selecionar dois idiomas.
+3. No desktop, microfone funciona em HTTPS com permissão.
+4. No celular, microfone funciona em navegador compatível e a interface é utilizável.
+5. A aplicação mostra texto original e tradução associados.
+6. Segmentos finais persistem e não duplicam em reconexão.
+7. A gravação é dividida em partes e enviada ao Spaces.
+8. O histórico mostra reunião e status.
+9. Usuário consegue abrir transcrição e reproduzir áudio.
+10. Usuário consegue gerar resumo e ata.
+11. Usuário consegue editar título e conteúdo da ata.
+12. Usuário consegue excluir reunião e dados/áudios associados.
+13. A chave de IA não aparece no bundle/client.
+14. Rotas impedem acesso a reuniões de outro usuário.
+15. PWA possui manifest e instalação testada nos navegadores suportados.
+16. Erros de permissão, conexão e upload são apresentados claramente.
+17. Usuário pode selecionar modo fixo ou bidirecional e configurar dois idiomas.
+18. No modo bidirecional, a aplicação identifica/determina a direção por segmento quando a estratégia técnica validada permitir; incertezas são exibidas e há fallback documentado.
+19. Rótulos de locutor são associados aos segmentos quando diarização estiver disponível; usuário pode renomeá-los manualmente.
+20. Uploads pendentes são identificados e podem ser retentados quando os dados ainda estiverem disponíveis; a interface não promete recuperação impossível após encerramento/suspensão do navegador.
+21. Consumo de minutos/uso é medido no servidor e exibido ao usuário.
+22. Transcrição e ata podem ser exportadas em PDF e DOCX.
+23. Link privado de ata pode ser criado, expirado e revogado, sem expor a gravação por padrão.
+
+## 14. Fases de desenvolvimento
+
+### Fase 0 — Fundação
+- Criar Next.js, TypeScript, Tailwind e estrutura.
+- Configurar lint, format e testes.
+- Criar documentação e `.env.example`.
+- Definir tokens e layout responsivo.
+
+### Fase 1 — Interface e navegação
+- Login visual.
+- Dashboard.
+- Nova reunião.
+- Sala de reunião com dados simulados.
+- Histórico e detalhes.
+- Configurações.
+
+### Fase 2 — Banco e autenticação
+- PostgreSQL, Prisma e migrations.
+- Autenticação real.
+- Autorização por propriedade.
+- CRUD de reuniões.
+
+### Fase 3 — Captura local
+- Microfone.
+- MediaRecorder.
+- Medidor de áudio.
+- Pausa/retomada/encerramento.
+- Testes de compatibilidade e recuperação.
+
+### Fase 4 — Transcrição e tradução ao vivo
+- Integração Realtime.
+- Credencial efêmera criada no servidor.
+- Eventos parciais/finais.
+- Tradução e associação dos segmentos.
+- Reconexão e persistência idempotente.
+
+### Fase 5 — Armazenamento
+- Spaces.
+- Upload direto com URL assinada.
+- Partes, confirmação, retentativa e reprodução.
+
+### Fase 6 — Histórico
+- Lista, filtros, paginação.
+- Detalhe, transcrição, tradução e áudio.
+
+### Fase 7 — IA pós-reunião
+- Resumo.
+- Decisões e tarefas.
+- Ata editável e versões.
+- Exportação.
+
+### Fase 8 — PWA e qualidade
+- Manifest, ícones e instalação.
+- Estados offline/instabilidade.
+- Acessibilidade.
+- Testes em Android, iPhone e desktop.
+
+### Fase 9 — Produção
+- Docker.
+- VPS.
+- PostgreSQL e backup.
+- HTTPS.
+- Observabilidade.
+- Política de retenção e privacidade.
+
+## 15. Decisões que devem ser registradas antes da implementação
+
+- Provedor e modelos de transcrição/tradução efetivamente disponíveis.
+- Estratégia exata de áudio Realtime (WebRTC/WebSocket) conforme documentação atual.
+- Lista inicial de idiomas suportados e critérios de confiança para detecção automática.
+- Estratégia validada para tradução bidirecional e fallback por segmento.
+- Disponibilidade e precisão de diarização no provedor/modelo escolhido.
+- Política de retenção de áudio.
+- Limites de duração e tamanho por reunião.
+- Formatos de exportação da V1 (PDF e DOCX previstos nesta especificação).
+- Regras de cálculo de consumo, limites iniciais e política ao exceder limites.
+- Política de validade e permissões dos links privados compartilháveis.
+- Estratégia de autenticação.
+- Se haverá organizações/equipes na V1 ou somente preparação no schema.
+
+Não inventar suporte de API. Antes de codificar uma integração externa, consultar a documentação oficial atual e registrar endpoint, modelo, eventos, limites, custos e fallback.

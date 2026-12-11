@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: lingvya-postgres
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PUBLISH_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lingvya}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lingvya}
+      POSTGRES_DB: ${POSTGRES_DB:-lingvya}
+    volumes:
+      - lingvya_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lingvya} -d ${POSTGRES_DB:-lingvya}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lingvya-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${APP_PUBLISH_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lingvya}:${POSTGRES_PASSWORD:-lingvya}@postgres:5432/${POSTGRES_DB:-lingvya}?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET é obrigatório}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_POST_MEETING_MODEL: ${OPENAI_POST_MEETING_MODEL:-gpt-4o-mini}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+      USAGE_LIMITS_ENABLED: ${USAGE_LIMITS_ENABLED:-false}
+      DEFAULT_PLAN_CODE: ${DEFAULT_PLAN_CODE:-internal_test}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health | grep -q '\"ok\":true'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+volumes:
+  lingvya_pg_data:

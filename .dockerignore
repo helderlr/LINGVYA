@@ -1,0 +1,17 @@
+node_modules
+.next
+.git
+.gitignore
+*.md
+!README.md
+.env
+.env.*
+!.env.example
+agent-transcripts
+.cursor
+coverage
+terminals
+npm-debug.log*
+Dockerfile*
+docker-compose*.yml
+!**/.gitkeep
