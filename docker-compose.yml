@@ -2,6 +2,8 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    ports:
+      - "3003:3000"
     # Sem bind no host: evita conflito com :5432 (Aresia/outro Postgres).
     # App acessa via rede interna: postgres:5432
     expose:
