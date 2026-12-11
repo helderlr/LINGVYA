@@ -1,10 +1,11 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: lingvya-postgres
     restart: unless-stopped
-    ports:
-      - "${POSTGRES_PUBLISH_PORT:-5432}:5432"
+    # Sem bind no host: evita conflito com :5432 (Aresia/outro Postgres).
+    # App acessa via rede interna: postgres:5432
+    expose:
+      - "5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-lingvya}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lingvya}
@@ -21,7 +22,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: lingvya-app
     restart: unless-stopped
     depends_on:
       postgres:
