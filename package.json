@@ -16,7 +16,7 @@
     "db:up": "node scripts/start-embedded-postgres.mjs",
     "pwa:icons": "node scripts/generate-pwa-icons.mjs",
     "healthcheck": "node -e \"fetch('http://127.0.0.1:3000/api/health').then(r=>r.json()).then(console.log)\"",
-    "postinstall": "prisma generate && node scripts/generate-pwa-icons.mjs"
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

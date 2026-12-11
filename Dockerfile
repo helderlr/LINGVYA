@@ -2,12 +2,15 @@
 
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
+# python3/make/g++: compilar native deps (argon2) no bookworm-slim
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && apt-get install -y --no-install-recommends openssl ca-certificates python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci
+# ignore-scripts: postinstall local precisa de ./scripts; prisma generate abaixo
+RUN npm ci --ignore-scripts \
+  && npx prisma generate
 
 FROM node:22-bookworm-slim AS builder
 WORKDIR /app
@@ -15,6 +18,8 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/package.json ./package.json
+COPY --from=deps /app/prisma ./prisma
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN node scripts/generate-pwa-icons.mjs

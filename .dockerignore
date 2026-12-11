@@ -12,6 +12,4 @@ agent-transcripts
 coverage
 terminals
 npm-debug.log*
-Dockerfile*
-docker-compose*.yml
 !**/.gitkeep
