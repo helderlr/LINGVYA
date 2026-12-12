@@ -1,20 +1,38 @@
-# Produção / Coolify: app apenas.
-# Postgres = recurso separado no Coolify (como erp_aresia) → injeta DATABASE_URL.
-# Ative "Connect To Predefined Network" no resource para a app alcançar o Postgres.
-# Dev local do banco: docker compose -f docker-compose.dev.yml up -d
+# Stack app + Postgres no mesmo Compose (rede interna).
+# Postgres NÃO publica 5432 no host (evita conflito com outros bancos).
+# App NÃO publica 3000 no host (Coolify/Traefik usa expose).
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    expose:
+      - "5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lingvya}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lingvya}
+      POSTGRES_DB: ${POSTGRES_DB:-lingvya}
+    volumes:
+      - lingvya_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lingvya} -d ${POSTGRES_DB:-lingvya}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    # Sem bind no host: Coolify/Traefik acessa na rede Docker.
+    depends_on:
+      postgres:
+        condition: service_healthy
     expose:
       - "3000"
     environment:
       NODE_ENV: production
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL é obrigatório (recurso PostgreSQL do Coolify)}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lingvya}:${POSTGRES_PASSWORD:-lingvya}@postgres:5432/${POSTGRES_DB:-lingvya}?schema=public
       AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET é obrigatório}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_POST_MEETING_MODEL: ${OPENAI_POST_MEETING_MODEL:-gpt-4o-mini}
@@ -32,3 +50,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
+
+volumes:
+  lingvya_pg_data:
