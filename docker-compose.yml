@@ -1,12 +1,12 @@
-# Stack app + Postgres no mesmo Compose (rede interna).
-# Postgres NÃO publica 5432 no host (evita conflito com outros bancos).
-# App NÃO publica 3000 no host (Coolify/Traefik usa expose).
+# Stack app + Postgres no mesmo Compose.
+# App entra na rede coolify para o Traefik não dar Gateway Timeout.
+# Postgres só na rede do compose (app ↔ postgres por nome "postgres").
 
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
-    # 5433 no host (5432 costuma estar com n8n/outro Postgres). DBeaver: IP_VPS:5433
+    # DBeaver: IP_VPS:5433 (5432 no host costuma estar ocupada)
     ports:
       - "${POSTGRES_PUBLISH_PORT:-5433}:5432"
     environment:
@@ -15,6 +15,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-lingvya}
     volumes:
       - lingvya_pg_data:/var/lib/postgresql/data
+    networks:
+      - default
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lingvya} -d ${POSTGRES_DB:-lingvya}"]
       interval: 5s
@@ -31,6 +33,11 @@ services:
         condition: service_healthy
     expose:
       - "3000"
+    networks:
+      - default
+      - coolify
+    labels:
+      - traefik.docker.network=coolify
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-lingvya}:${POSTGRES_PASSWORD:-lingvya}@postgres:5432/${POSTGRES_DB:-lingvya}?schema=public
@@ -51,6 +58,10 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
+
+networks:
+  coolify:
+    external: true
 
 volumes:
   lingvya_pg_data:
