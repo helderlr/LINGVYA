@@ -3,22 +3,26 @@
 ## Stack
 
 - App Next.js (`output: "standalone"`) em Docker
-- PostgreSQL 16 com volume persistente
-- Proxy HTTPS (Nginx/Caddy/Traefik) na frente da porta 3000
+- PostgreSQL como recurso separado (Coolify) ou `docker-compose.dev.yml` no local
+- Proxy HTTPS (Coolify/Traefik) na frente da porta 3000
 - Spaces (S3) e OpenAI somente via variáveis de ambiente no servidor
 
-## Subir com Compose
+## Coolify (igual erp_aresia)
+
+1. Crie/mantenha um recurso **PostgreSQL** no mesmo ambiente.
+2. Na app, vincule esse banco (Coolify injeta `DATABASE_URL`).
+3. Defina `AUTH_SECRET` (≥32 caracteres).
+4. Em Advanced do Compose: ative **Connect To Predefined Network** para a app alcançar o Postgres.
+5. Deploy — o entrypoint roda `prisma migrate deploy` antes de `node server.js`.
+
+## Subir com Compose (VPS/local com DATABASE_URL já definida)
 
 ```bash
 cp .env.example .env
-# defina AUTH_SECRET (32+), DATABASE_URL interno já vem no compose,
-# OPENAI_API_KEY / S3_* conforme necessidade
-
+# AUTH_SECRET (32+) e DATABASE_URL apontando ao Postgres
 docker compose up -d --build
 curl -fsS http://localhost:3000/api/health
 ```
-
-O entrypoint roda `prisma migrate deploy` antes de `node server.js`.
 
 Somente Postgres no desenvolvimento:
 
