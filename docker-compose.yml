@@ -1,22 +1,7 @@
 services:
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+  postgres:
+    image: postgres:16-alpine
     restart: unless-stopped
-    networks:
-      - default
-      - easypanel
-    labels:
-      traefik.docker.network: easypanel
-
-networks:
-  easypanel:
-    external: true
-    name: easypanel
-    
-    # Sem bind no host: evita conflito com :5432 (Aresia/outro Postgres).
-    # App acessa via rede interna: postgres:5432
     expose:
       - "5432"
     environment:
@@ -25,6 +10,8 @@ networks:
       POSTGRES_DB: ${POSTGRES_DB:-lingvya}
     volumes:
       - lingvya_pg_data:/var/lib/postgresql/data
+    networks:
+      - default
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lingvya} -d ${POSTGRES_DB:-lingvya}"]
       interval: 5s
@@ -36,12 +23,21 @@ networks:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+
     depends_on:
       postgres:
         condition: service_healthy
-    # Sem bind no host: Coolify/Traefik acessa na rede Docker (evita conflito :3000).
+
     expose:
       - "3000"
+
+    networks:
+      - default
+      - easypanel
+
+    labels:
+      traefik.docker.network: easypanel
+
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-lingvya}:${POSTGRES_PASSWORD:-lingvya}@postgres:5432/${POSTGRES_DB:-lingvya}?schema=public
@@ -56,12 +52,21 @@ networks:
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
       USAGE_LIMITS_ENABLED: ${USAGE_LIMITS_ENABLED:-false}
       DEFAULT_PLAN_CODE: ${DEFAULT_PLAN_CODE:-internal_test}
+
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health | grep -q '\"ok\":true'"]
       interval: 30s
       timeout: 5s
       retries: 5
       start_period: 45s
+
+networks:
+  default:
+    driver: bridge
+
+  easypanel:
+    external: true
+    name: easypanel
 
 volumes:
   lingvya_pg_data:
