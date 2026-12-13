@@ -1,5 +1,7 @@
-# Sem redes customizadas: Coolify/Traefik entra na rede do resource (evita Gateway Timeout).
-# Credenciais fixas. DBeaver: IP:5433 / lingvya / lingvya / db lingvya
+# Coexiste com Easypanel: a porta 80/443 é do Traefik do Easypanel.
+# A app entra na rede "easypanel" para o proxy existente rotear o domínio.
+# NÃO reinicie/pare o coolify-proxy na 80 se o Easypanel já usa essa porta.
+# DB só no Compose (lingvya_db). DBeaver: IP:5433 / lingvya / lingvya
 
 services:
   lingvya_db:
@@ -13,6 +15,8 @@ services:
       POSTGRES_DB: lingvya
     volumes:
       - lingvya_pg_data_v4:/var/lib/postgresql/data
+    networks:
+      - default
     entrypoint:
       - sh
       - -c
@@ -42,6 +46,13 @@ services:
         condition: service_healthy
     expose:
       - "3000"
+    networks:
+      - default
+      - easypanel
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=easypanel
+      - traefik.http.services.lingvya-app.loadbalancer.server.port=3000
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://lingvya:lingvya@lingvya_db:5432/lingvya?schema=public
@@ -62,6 +73,10 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
+
+networks:
+  easypanel:
+    external: true
 
 volumes:
   lingvya_pg_data_v4:
