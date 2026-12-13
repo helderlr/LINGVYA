@@ -1,6 +1,9 @@
+import { connection } from "next/server";
+
 import { prisma } from "@/lib/db";
 
 export default async function AdminAuditPage() {
+  await connection();
   const logs = await prisma.auditLog.findMany({
     orderBy: { createdAt: "desc" },
     take: 200,

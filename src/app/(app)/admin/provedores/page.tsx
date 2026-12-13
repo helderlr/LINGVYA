@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 
 import { FeatureBindings } from "@/components/admin/feature-bindings";
 import { ProviderActions } from "@/components/admin/provider-actions";
@@ -16,6 +17,7 @@ function hourlyEstimate(prices: { unit: string; priceUsd: unknown }[]) {
 }
 
 export default async function ProvidersPage() {
+  await connection();
   const providers = await listProviderStates();
   const bindings = await prisma.featureProviderBinding.findMany();
   const configs = await prisma.aiProviderConfig.findMany({

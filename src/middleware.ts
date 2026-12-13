@@ -31,6 +31,11 @@ function isPublicPath(pathname: string): boolean {
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const nextAction = request.headers.get("next-action");
+  // Scanners (React2Shell) enviam Next-Action: x. IDs reais têm 42 caracteres.
+  if (nextAction && nextAction.length !== 42) {
+    return new NextResponse("Invalid Server Action request.", { status: 400 });
+  }
   const hasSession = Boolean(request.cookies.get(SESSION_COOKIE_NAME)?.value);
 
   if (!hasSession && !isPublicPath(pathname)) {

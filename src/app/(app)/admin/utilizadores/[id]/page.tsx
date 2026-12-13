@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 
 import { EditUserForm } from "@/components/admin/user-forms";
 import { getAdminUser } from "@/lib/admin/users";
@@ -9,6 +10,7 @@ function fmtDate(value: Date | null | undefined) {
 }
 
 export default async function AdminUserDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await connection();
   const { id } = await params;
   const user = await getAdminUser(id);
   if (!user) {

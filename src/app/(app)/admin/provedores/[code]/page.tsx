@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 
 import { CredentialForm, PriceForm, ProviderConfigForm } from "@/components/admin/provider-detail-forms";
 import { ProviderActions } from "@/components/admin/provider-actions";
@@ -8,6 +9,7 @@ import { CAPABILITY_LABELS } from "@/lib/ai/providers/types";
 import { prisma } from "@/lib/db";
 
 export default async function ProviderDetailPage({ params }: { params: Promise<{ code: string }> }) {
+  await connection();
   const { code } = await params;
   const adapter = adapterByCode(code);
   const config = await prisma.aiProviderConfig.findUnique({

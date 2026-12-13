@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 
 import { listAdminUsers } from "@/lib/admin/users";
 
@@ -7,6 +8,7 @@ function fmtDate(value: Date | null) {
 }
 
 export default async function AdminUsersPage() {
+  await connection();
   const users = await listAdminUsers();
   return (
     <div className="space-y-6">

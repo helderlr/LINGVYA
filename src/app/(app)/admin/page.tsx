@@ -1,8 +1,19 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { connection } from "next/server";
 
 import { prisma } from "@/lib/db";
 
-export default async function AdminDashboardPage() {
+export default function AdminDashboardPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-muted-foreground">A carregar dashboard…</p>}>
+      <AdminDashboardStats />
+    </Suspense>
+  );
+}
+
+async function AdminDashboardStats() {
+  await connection();
   const start = new Date();
   start.setDate(start.getDate() - 30);
   const [users, blocked, meetings, spent, providers, sessions] = await Promise.all([

@@ -1,7 +1,10 @@
+import { connection } from "next/server";
+
 import { FxForm } from "@/components/admin/fx-form";
 import { prisma } from "@/lib/db";
 
 export default async function AdminParamsPage() {
+  await connection();
   const rates = await prisma.exchangeRate.findMany({ orderBy: { capturedAt: "desc" }, take: 20 });
   const latest = rates[0];
 

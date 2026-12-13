@@ -17,7 +17,7 @@ export async function ensureAdmin(): Promise<SessionUser> {
     redirect("/login");
   }
   if (!isAdminEmail(user.email)) {
-    redirect("/dashboard");
+    redirect("/");
   }
   return user;
 }
