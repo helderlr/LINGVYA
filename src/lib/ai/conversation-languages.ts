@@ -20,3 +20,8 @@ export type ConversationLanguageCode = (typeof CONVERSATION_LANGUAGES)[number]["
 export function conversationLanguage(code: string) {
   return CONVERSATION_LANGUAGES.find((item) => item.code === code) ?? CONVERSATION_LANGUAGES[0];
 }
+
+export function languageWithFlag(code: string) {
+  const item = conversationLanguage(code);
+  return `${item.flag} ${item.label}`;
+}

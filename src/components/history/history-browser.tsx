@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { MeetingList } from "@/components/history/meeting-list";
+import { LanguageSelect } from "@/components/meeting/language-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { MOCK_LANGUAGES } from "@/lib/mocks/catalog";
 import type { MeetingListStatus, MeetingView, TranslationMode } from "@/types/meeting";
 
 export function HistoryBrowser({ meetings: initialMeetings }: { meetings: MeetingView[] }) {
@@ -95,18 +95,13 @@ export function HistoryBrowser({ meetings: initialMeetings }: { meetings: Meetin
         </div>
         <div className="space-y-2">
           <Label htmlFor="history-language">Idioma</Label>
-          <NativeSelect
+          <LanguageSelect
             id="history-language"
+            title="Idioma"
             value={language}
-            onChange={(event) => setLanguage(event.target.value)}
-          >
-            <option value="all">Todos</option>
-            {MOCK_LANGUAGES.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.label}
-              </option>
-            ))}
-          </NativeSelect>
+            allowAll
+            onChange={setLanguage}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="history-from">De</Label>

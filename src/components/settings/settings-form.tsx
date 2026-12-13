@@ -5,10 +5,11 @@ import { useState, type ReactNode } from "react";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { MockBanner } from "@/components/layout/mock-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { LanguageSelect } from "@/components/meeting/language-select";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
-import { LANGUAGE_LIST_NOTICE, MOCK_LANGUAGES } from "@/lib/mocks/catalog";
+import { LANGUAGE_LIST_NOTICE } from "@/lib/mocks/catalog";
 
 export function SettingsForm({
   userName,
@@ -37,22 +38,10 @@ export function SettingsForm({
         <h2 className="text-base font-semibold">Idiomas</h2>
         <p className="text-sm text-muted-foreground">{LANGUAGE_LIST_NOTICE}</p>
         <Field label="Idioma padrão da interface" id="pref-language">
-          <NativeSelect id="pref-language" value={language} onChange={(event) => setLanguage(event.target.value)}>
-            {MOCK_LANGUAGES.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.label}
-              </option>
-            ))}
-          </NativeSelect>
+          <LanguageSelect id="pref-language" title="Idioma da interface" value={language} onChange={setLanguage} />
         </Field>
         <Field label="Idioma de destino padrão" id="pref-target">
-          <NativeSelect id="pref-target" value={target} onChange={(event) => setTarget(event.target.value)}>
-            {MOCK_LANGUAGES.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.label}
-              </option>
-            ))}
-          </NativeSelect>
+          <LanguageSelect id="pref-target" title="Idioma de destino" value={target} onChange={setTarget} />
         </Field>
         <Field label="Modo de tradução padrão" id="pref-mode">
           <NativeSelect id="pref-mode" value={mode} onChange={(event) => setMode(event.target.value)}>
@@ -62,22 +51,10 @@ export function SettingsForm({
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Idioma A do par" id="pref-a">
-            <NativeSelect id="pref-a" value={pairA} onChange={(event) => setPairA(event.target.value)}>
-              {MOCK_LANGUAGES.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.label}
-                </option>
-              ))}
-            </NativeSelect>
+            <LanguageSelect id="pref-a" title="Idioma A" value={pairA} exclude={pairB} onChange={setPairA} />
           </Field>
           <Field label="Idioma B do par" id="pref-b">
-            <NativeSelect id="pref-b" value={pairB} onChange={(event) => setPairB(event.target.value)}>
-              {MOCK_LANGUAGES.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.label}
-                </option>
-              ))}
-            </NativeSelect>
+            <LanguageSelect id="pref-b" title="Idioma B" value={pairB} exclude={pairA} onChange={setPairB} />
           </Field>
         </div>
       </section>

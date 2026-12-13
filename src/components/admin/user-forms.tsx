@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { LanguageSelect } from "@/components/meeting/language-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +14,7 @@ export function CreateUserForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [limitMin, setLimitMin] = useState("");
+  const [preferredLanguage, setPreferredLanguage] = useState("pt-BR");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -27,6 +29,7 @@ export function CreateUserForm() {
         email,
         password,
         monthlyMeetingSecondsLimit: limitMin ? Number(limitMin) * 60 : null,
+        preferredLanguage,
       }),
     });
     const data = (await response.json()) as { error?: string; user?: { id: string } };
@@ -55,6 +58,9 @@ export function CreateUserForm() {
       </Field>
       <Field label="Senha inicial">
         <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
+      </Field>
+      <Field label="Idioma">
+        <LanguageSelect title="Idioma do utilizador" value={preferredLanguage} onChange={setPreferredLanguage} />
       </Field>
       <Field label="Limite mensal (minutos, vazio = plano)">
         <Input type="number" min={1} value={limitMin} onChange={(e) => setLimitMin(e.target.value)} />
@@ -125,7 +131,11 @@ export function EditUserForm({
           <Input value={local.timezone} onChange={(e) => setLocal({ ...local, timezone: e.target.value })} />
         </Field>
         <Field label="Idioma">
-          <Input value={local.preferredLanguage} onChange={(e) => setLocal({ ...local, preferredLanguage: e.target.value })} />
+          <LanguageSelect
+            title="Idioma do utilizador"
+            value={local.preferredLanguage}
+            onChange={(code) => setLocal({ ...local, preferredLanguage: code })}
+          />
         </Field>
         <Field label="Limite mensal (minutos)">
           <Input value={local.monthlyMinutes} onChange={(e) => setLocal({ ...local, monthlyMinutes: e.target.value })} />

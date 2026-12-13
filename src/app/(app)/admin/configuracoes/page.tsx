@@ -1,3 +1,4 @@
+import { CONVERSATION_LANGUAGES } from "@/lib/ai/conversation-languages";
 import { SESSION_TTL_MS } from "@/lib/auth/constants";
 import { areUsageLimitsEnabled, defaultPlanCode } from "@/lib/usage/config";
 
@@ -24,6 +25,25 @@ export default function AdminGeneralSettingsPage() {
           value={process.env.ADMIN_EMAILS?.trim() ? "ADMIN_EMAILS definido" : "nenhum e-mail em ADMIN_EMAILS"}
         />
       </dl>
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h2 className="mb-3 font-semibold">Idiomas da plataforma</h2>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Lista usada na conversa, nas configurações da conta e no perfil do utilizador.
+        </p>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {CONVERSATION_LANGUAGES.map((language) => (
+            <li key={language.code} className="flex items-center gap-3 rounded-xl border border-border px-3 py-2 text-sm">
+              <span className="text-xl" aria-hidden="true">
+                {language.flag}
+              </span>
+              <span>
+                {language.label}
+                <span className="mt-0.5 block text-xs text-muted-foreground">{language.code}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

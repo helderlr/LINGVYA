@@ -10,6 +10,7 @@ export function LanguagePickerSheet({
   title,
   selected,
   exclude,
+  allowAll,
   onSelect,
   onClose,
 }: {
@@ -17,6 +18,7 @@ export function LanguagePickerSheet({
   title: string;
   selected: string;
   exclude?: string;
+  allowAll?: boolean;
   onSelect: (code: string) => void;
   onClose: () => void;
 }) {
@@ -33,6 +35,27 @@ export function LanguagePickerSheet({
         </button>
       </header>
       <ul className="flex-1 overflow-y-auto px-3 pb-[env(safe-area-inset-bottom)]">
+        {allowAll ? (
+          <li>
+            <button
+              type="button"
+              onClick={() => {
+                onSelect("all");
+                onClose();
+              }}
+              className={cn(
+                "flex min-h-14 w-full items-center gap-3 border-b border-white/10 px-3 text-left",
+                selected === "all" ? "text-cyan-200" : "text-white",
+              )}
+            >
+              <span className="w-8 text-center text-lg" aria-hidden="true">
+                •
+              </span>
+              <span className="flex-1 text-base">Todos</span>
+              {selected === "all" ? <Check className="size-5 text-cyan-300" /> : null}
+            </button>
+          </li>
+        ) : null}
         {CONVERSATION_LANGUAGES.map((language) => {
           const disabled = language.code === exclude;
           const active = language.code === selected;

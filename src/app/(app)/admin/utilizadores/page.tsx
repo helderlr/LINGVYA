@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 
 import { listAdminUsers } from "@/lib/admin/users";
+import { languageWithFlag } from "@/lib/ai/conversation-languages";
 
 function fmtDate(value: Date | null) {
   return value ? value.toISOString().replace("T", " ").slice(0, 16) + " UTC" : "—";
@@ -27,6 +28,7 @@ export default async function AdminUsersPage() {
             <tr className="border-b text-muted-foreground">
               <th className="px-4 py-3">Nome</th>
               <th>Estado</th>
+              <th>Idioma</th>
               <th>Cadastro</th>
               <th>Último acesso</th>
               <th>Reuniões</th>
@@ -45,6 +47,7 @@ export default async function AdminUsersPage() {
                   <p className="text-xs text-muted-foreground">{user.email}</p>
                 </td>
                 <td>{user.status === "BLOCKED" ? "bloqueado" : "ativo"}</td>
+                <td>{languageWithFlag(user.preferredLanguage)}</td>
                 <td>{fmtDate(user.createdAt)}</td>
                 <td>{fmtDate(user.lastAccessAt)}</td>
                 <td>{user.meetingCount}</td>

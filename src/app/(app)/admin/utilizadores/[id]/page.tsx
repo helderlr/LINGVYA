@@ -4,6 +4,7 @@ import { connection } from "next/server";
 
 import { EditUserForm } from "@/components/admin/user-forms";
 import { getAdminUser } from "@/lib/admin/users";
+import { languageWithFlag } from "@/lib/ai/conversation-languages";
 
 function fmtDate(value: Date | null | undefined) {
   return value ? value.toISOString().replace("T", " ").slice(0, 19) + " UTC" : "—";
@@ -32,6 +33,7 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
         <p className="text-muted-foreground">{user.email}</p>
       </div>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Stat label="Idioma" value={languageWithFlag(user.preferredLanguage)} />
         <Stat label="Data de cadastro" value={fmtDate(user.createdAt)} />
         <Stat label="Último acesso" value={fmtDate(user.lastAccessAt)} />
         <Stat label="Total de reuniões" value={String(user.meetingCount)} />

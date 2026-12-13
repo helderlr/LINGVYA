@@ -6,10 +6,11 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LanguageSelect } from "@/components/meeting/language-select";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { AUDIO_SOURCE_LABELS } from "@/lib/labels";
-import { LANGUAGE_LIST_NOTICE, MOCK_LANGUAGES } from "@/lib/mocks/catalog";
+import { LANGUAGE_LIST_NOTICE } from "@/lib/mocks/catalog";
 import { AUDIO_SOURCES, type AudioSource, type TranslationMode } from "@/types/meeting";
 import { cn } from "@/lib/utils";
 
@@ -129,33 +130,25 @@ export function NewMeetingForm() {
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="language-a">{mode === "FIXED" ? "Idioma de origem" : "Idioma A"}</Label>
-          <NativeSelect
+          <LanguageSelect
             id="language-a"
+            title={mode === "FIXED" ? "Idioma de origem" : "Idioma A"}
             value={languageA}
-            onChange={(event) => setLanguageA(event.target.value)}
+            exclude={languageB}
             disabled={pending}
-          >
-            {MOCK_LANGUAGES.map((language) => (
-              <option key={language.code} value={language.code}>
-                {language.label}
-              </option>
-            ))}
-          </NativeSelect>
+            onChange={setLanguageA}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="language-b">{mode === "FIXED" ? "Idioma de destino" : "Idioma B"}</Label>
-          <NativeSelect
+          <LanguageSelect
             id="language-b"
+            title={mode === "FIXED" ? "Idioma de destino" : "Idioma B"}
             value={languageB}
-            onChange={(event) => setLanguageB(event.target.value)}
+            exclude={languageA}
             disabled={pending}
-          >
-            {MOCK_LANGUAGES.map((language) => (
-              <option key={language.code} value={language.code}>
-                {language.label}
-              </option>
-            ))}
-          </NativeSelect>
+            onChange={setLanguageB}
+          />
         </div>
       </div>
       <p className="text-sm text-muted-foreground">{LANGUAGE_LIST_NOTICE}</p>
