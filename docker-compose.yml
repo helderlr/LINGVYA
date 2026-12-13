@@ -14,7 +14,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lingvya}
       POSTGRES_DB: ${POSTGRES_DB:-lingvya}
     volumes:
-      - lingvya_pg_data:/var/lib/postgresql/data
+      # Nome novo = volume vazio no deploy (senha = POSTGRES_* do Coolify). Resolve P1000 de volume antigo.
+      - lingvya_pg_data_v2:/var/lib/postgresql/data
     networks:
       - default
     healthcheck:
@@ -68,4 +69,4 @@ networks:
     external: true
 
 volumes:
-  lingvya_pg_data:
+  lingvya_pg_data_v2:
