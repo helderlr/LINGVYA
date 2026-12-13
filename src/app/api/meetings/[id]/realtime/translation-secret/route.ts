@@ -1,8 +1,10 @@
 import { AuthRequiredError, requireUser } from "@/lib/auth/session";
-import { createTranslationClientSecret, getOpenAiApiKey } from "@/lib/ai/openai";
+import { createTranslationClientSecret, resolveOpenAiApiKey } from "@/lib/ai/openai";
 import { assertRealtimeOutputLanguage } from "@/lib/ai/languages";
+import { getApiKeyForProvider } from "@/lib/ai/providers/manager";
 import { jsonError, jsonOk } from "@/lib/http";
 import { getMeetingForUser, MeetingError } from "@/lib/meetings/service";
+import { shouldInterruptUser } from "@/lib/schedules/engine";
 import { z } from "zod";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -14,15 +16,27 @@ const bodySchema = z.object({
 
 export async function POST(request: Request, context: RouteContext) {
   try {
-    if (!getOpenAiApiKey()) {
+    if (!(await resolveOpenAiApiKey())) {
       return jsonError(
-        "OPENAI_API_KEY não está configurada no servidor. A captura local continua disponível.",
+        "Chave OpenAI ausente (guarde em Administração ou OPENAI_API_KEY). A captura local continua disponível.",
         503,
         "OPENAI_NOT_CONFIGURED",
       );
     }
 
     const user = await requireUser();
+    const realtimeKey = await getApiKeyForProvider("openai-realtime");
+    if (!realtimeKey) {
+      return jsonError("Provedor OpenAI Realtime sem credencial ou inativo.", 503, "PROVIDER_DISABLED");
+    }
+    const halt = await shouldInterruptUser(user.id);
+    if (halt.interrupt) {
+      return jsonError(
+        `${halt.reason ?? "Limite de agendamento atingido."} A gravação já capturada permanece guardada.`,
+        429,
+        "SCHEDULE_BUDGET",
+      );
+    }
     const { id } = await context.params;
     const meeting = await getMeetingForUser(user.id, id);
 

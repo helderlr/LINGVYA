@@ -1,5 +1,6 @@
-import { Prisma, type UsageUnit } from "@prisma/client";
+import { Prisma, type BillingUnit, type UsageUnit } from "@prisma/client";
 
+import { normalizedUsd, recordCost } from "@/lib/billing/costs";
 import { prisma } from "@/lib/db";
 import { areUsageLimitsEnabled, BILLABLE_MEETING_RULE, defaultPlanCode } from "@/lib/usage/config";
 
@@ -86,7 +87,7 @@ export async function recordUsageEvent(input: {
     return;
   }
 
-  await prisma.usageEvent.create({
+  const event = await prisma.usageEvent.create({
     data: {
       userId: input.userId,
       meetingId: input.meetingId ?? null,
@@ -100,6 +101,75 @@ export async function recordUsageEvent(input: {
           ? undefined
           : (input.metadata as Prisma.InputJsonValue),
     },
+  });
+
+  try {
+    await attachCostFromUsage(event.id, input);
+  } catch {
+    /* custo não bloqueia a operação */
+  }
+}
+
+async function attachCostFromUsage(
+  eventId: string,
+  input: {
+    userId: string;
+    meetingId?: string | null;
+    eventType: string;
+    quantity: number;
+    unit: UsageUnit;
+    provider?: string | null;
+    model?: string | null;
+  },
+) {
+  const providerCode = input.provider || "openai-realtime";
+  const config = await prisma.aiProviderConfig.findUnique({
+    where: { code: providerCode },
+    include: { prices: { where: { active: true }, take: 1, orderBy: { validFrom: "desc" } } },
+  });
+  const price = config?.prices[0];
+  let billingUnit: BillingUnit = "REQUEST";
+  let quantity = input.quantity;
+  if (input.unit === "SECONDS") {
+    billingUnit = "AUDIO_MINUTE";
+    quantity = input.quantity / 60;
+  } else if (input.unit === "TOKENS") {
+    billingUnit = "TOKEN";
+  }
+
+  let usd = 0;
+  if (price) {
+    const qty =
+      price.unit === "AUDIO_MINUTE" || price.unit === "MINUTE"
+        ? input.unit === "SECONDS"
+          ? input.quantity / 60
+          : quantity
+        : price.unit === "HOUR" || price.unit === "INFRA_HOUR"
+          ? input.unit === "SECONDS"
+            ? input.quantity / 3600
+            : quantity
+          : quantity;
+    usd = normalizedUsd({
+      unit: price.unit,
+      quantity: qty,
+      priceUsd: Number(price.priceUsd),
+      extraUsd: Number(price.extraUsd),
+      marginPct: Number(price.marginPct),
+    });
+    billingUnit = price.unit;
+  }
+
+  await recordCost({
+    idempotencyKey: `usage-event:${eventId}`,
+    userId: input.userId,
+    meetingId: input.meetingId ?? undefined,
+    providerCode,
+    feature: input.eventType,
+    kind: "INTERNAL",
+    unit: billingUnit,
+    quantity,
+    usdAmount: usd,
+    model: input.model ?? undefined,
   });
 }
 
@@ -138,6 +208,12 @@ export async function getUsageSnapshot(userId: string) {
   ]);
 
   const plan = entitlement.plan;
+  const account = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { monthlyMeetingSecondsLimit: true },
+  });
+  const meetingSecondsLimit =
+    account?.monthlyMeetingSecondsLimit ?? plan.monthlyMeetingSecondsLimit;
   const limitsEnabled = areUsageLimitsEnabled();
 
   function limitState(used: number, limit: number | null | undefined) {
@@ -148,7 +224,7 @@ export async function getUsageSnapshot(userId: string) {
     return { used, limit, remaining, exhausted: used >= limit };
   }
 
-  const meeting = limitState(meetingSeconds, plan.monthlyMeetingSecondsLimit);
+  const meeting = limitState(meetingSeconds, meetingSecondsLimit);
   const tokens = limitState(aiTokens, plan.monthlyAiTokensLimit);
   const storage = limitState(
     storageBytes,

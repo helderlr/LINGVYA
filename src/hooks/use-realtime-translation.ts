@@ -10,6 +10,7 @@ import { toRealtimeOutputLanguage } from "@/lib/ai/languages";
 import type { TranscriptSegment, TranslationMode } from "@/types/meeting";
 
 const SILENCE_FLUSH_MS = 2000;
+const CHUNK_MS = 2800;
 
 type LiveBuffers = {
   input: string;
@@ -33,6 +34,12 @@ type Options = {
   languageB: string;
   translationEnabled: boolean;
   muted: boolean;
+};
+
+type Pipeline = {
+  engine: "openai-webrtc" | "chunked-stt";
+  transcriptionName: string;
+  translationNote: string | null;
 };
 
 async function fetchSecret(meetingId: string, outputLanguage: string) {
@@ -64,6 +71,27 @@ async function fetchSecret(meetingId: string, outputLanguage: string) {
   };
 }
 
+async function fetchPipeline(
+  meetingId: string,
+  translationEnabled: boolean,
+  languageB: string,
+): Promise<Pipeline> {
+  const qs = new URLSearchParams({
+    translate: translationEnabled ? "1" : "0",
+    to: languageB,
+  });
+  const response = await fetch(`/api/meetings/${meetingId}/live/session?${qs}`);
+  const data = (await response.json()) as Pipeline & { error?: string; code?: string };
+  if (!response.ok) {
+    const error = new Error(data.error ?? "Não foi possível resolver o provedor.") as Error & {
+      code?: string;
+    };
+    error.code = data.code;
+    throw error;
+  }
+  return data;
+}
+
 async function persistSegment(meetingId: string, segment: TranscriptSegment) {
   await fetch(`/api/meetings/${meetingId}/segments`, {
     method: "POST",
@@ -93,19 +121,32 @@ function emptyBuffers(mode: TranslationMode): LiveBuffers {
   };
 }
 
+function pickRecorderMime(): string | undefined {
+  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  if (typeof MediaRecorder === "undefined") {
+    return undefined;
+  }
+  return candidates.find((item) => MediaRecorder.isTypeSupported(item));
+}
+
 export function useRealtimeTranslation(options: Options) {
   const [status, setStatus] = useState<RealtimeStatus>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [providerName, setProviderName] = useState<string | null>(null);
   const [partial, setPartial] = useState<{ source: string; translation: string }>({
     source: "",
     translation: "",
   });
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const sessionsRef = useRef<LiveTranslationSession[]>([]);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const buffersRef = useRef<LiveBuffers>(emptyBuffers(options.mode));
   const sequenceRef = useRef(0);
   const flushTimerRef = useRef<number | null>(null);
   const connectingRef = useRef(false);
+  const engineRef = useRef<Pipeline["engine"] | null>(null);
+  const sendQueueRef = useRef(Promise.resolve());
 
   const clearFlushTimer = useCallback(() => {
     if (flushTimerRef.current !== null) {
@@ -177,6 +218,40 @@ export function useRealtimeTranslation(options: Options) {
     [clearFlushTimer, options.languageA, options.languageB, options.meetingId, options.mode],
   );
 
+  const pushChunkSegment = useCallback(
+    (input: {
+      sourceText: string;
+      translatedText: string;
+      language?: string | null;
+      speakerLabel?: string | null;
+      confidence?: number | null;
+    }) => {
+      if (!input.sourceText && !input.translatedText) {
+        return;
+      }
+      const segment: TranscriptSegment = {
+        id: `live-${sequenceRef.current}`,
+        sequence: sequenceRef.current,
+        speakerLabel: input.speakerLabel || "Locutor 1",
+        sourceLanguage: input.language || options.languageA,
+        targetLanguage: options.languageB,
+        sourceText: input.sourceText || "(sem texto de origem neste trecho)",
+        translatedText: input.translatedText,
+        confidence: input.confidence ?? 0.7,
+        uncertain: !input.translatedText && options.translationEnabled,
+        partial: false,
+        startLabel: "trecho",
+      };
+      sequenceRef.current += 1;
+      setPartial({ source: "", translation: "" });
+      setSegments((current) => [...current, segment]);
+      if (options.meetingId !== "demo") {
+        void persistSegment(options.meetingId, segment).catch(() => undefined);
+      }
+    },
+    [options.languageA, options.languageB, options.meetingId, options.translationEnabled],
+  );
+
   const scheduleFlush = useCallback(() => {
     clearFlushTimer();
     flushTimerRef.current = window.setTimeout(() => {
@@ -216,17 +291,85 @@ export function useRealtimeTranslation(options: Options) {
     [options.mode, scheduleFlush],
   );
 
+  const stopRecorder = useCallback(() => {
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (recorder && recorder.state !== "inactive") {
+      recorder.stop();
+    }
+  }, []);
+
+  const startRecorder = useCallback(
+    (stream: MediaStream) => {
+      const mime = pickRecorderMime();
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (!event.data || event.data.size < 1200) {
+          return;
+        }
+        const blob = event.data;
+        sendQueueRef.current = sendQueueRef.current.then(async () => {
+          const body = new FormData();
+          body.append("audio", blob, `chunk.${mime?.includes("mp4") ? "mp4" : "webm"}`);
+          body.append("languageA", options.languageA);
+          body.append("languageB", options.languageB);
+          body.append("translate", options.translationEnabled ? "1" : "0");
+          const response = await fetch(`/api/meetings/${options.meetingId}/live/stt`, {
+            method: "POST",
+            body,
+          });
+          const data = (await response.json()) as {
+            text?: string;
+            translatedText?: string;
+            language?: string;
+            speakerLabel?: string;
+            confidence?: number;
+            error?: string;
+            translationNote?: string | null;
+          };
+          if (!response.ok) {
+            setError(data.error ?? "Falha na transcrição.");
+            return;
+          }
+          if (data.translationNote) {
+            setError(data.translationNote);
+          }
+          setPartial({ source: data.text ?? "", translation: data.translatedText ?? "" });
+          pushChunkSegment({
+            sourceText: data.text ?? "",
+            translatedText: data.translatedText ?? "",
+            language: data.language,
+            speakerLabel: data.speakerLabel,
+            confidence: data.confidence,
+          });
+        });
+      };
+      recorder.start(CHUNK_MS);
+    },
+    [
+      options.languageA,
+      options.languageB,
+      options.meetingId,
+      options.translationEnabled,
+      pushChunkSegment,
+    ],
+  );
+
   const disconnect = useCallback(async () => {
     clearFlushTimer();
+    stopRecorder();
     await flushBuffers("stop");
     sessionsRef.current.forEach((session) => session.close());
     sessionsRef.current = [];
+    streamRef.current = null;
+    engineRef.current = null;
     setStatus((current) => (current === "error" || current === "unavailable" ? current : "idle"));
-  }, [clearFlushTimer, flushBuffers]);
+  }, [clearFlushTimer, flushBuffers, stopRecorder]);
 
   const connect = useCallback(
     async (stream: MediaStream) => {
-      if (!options.translationEnabled || connectingRef.current) {
+      if (connectingRef.current) {
         return;
       }
 
@@ -234,14 +377,8 @@ export function useRealtimeTranslation(options: Options) {
         sessionsRef.current.forEach((session) => session.close());
         sessionsRef.current = [];
       }
-
-      const outB = toRealtimeOutputLanguage(options.languageB);
-      const outA = toRealtimeOutputLanguage(options.languageA);
-      if (!outB || (options.mode === "BIDIRECTIONAL" && !outA)) {
-        setStatus("unavailable");
-        setError("Um dos idiomas escolhidos não é saída suportada pelo gpt-realtime-translate.");
-        return;
-      }
+      stopRecorder();
+      streamRef.current = stream;
 
       connectingRef.current = true;
       setStatus("connecting");
@@ -250,6 +387,33 @@ export function useRealtimeTranslation(options: Options) {
       buffersRef.current.startedAt = Date.now();
 
       try {
+        const pipeline = await fetchPipeline(options.meetingId, options.translationEnabled, options.languageB);
+        engineRef.current = pipeline.engine;
+        setProviderName(pipeline.transcriptionName);
+        if (pipeline.translationNote) {
+          setError(pipeline.translationNote);
+        }
+
+        if (pipeline.engine === "chunked-stt") {
+          startRecorder(stream);
+          setStatus("live");
+          return;
+        }
+
+        if (!options.translationEnabled) {
+          startRecorder(stream);
+          setStatus("live");
+          return;
+        }
+
+        const outB = toRealtimeOutputLanguage(options.languageB);
+        const outA = toRealtimeOutputLanguage(options.languageA);
+        if (!outB || (options.mode === "BIDIRECTIONAL" && !outA)) {
+          setStatus("unavailable");
+          setError("Um dos idiomas escolhidos não é saída suportada pelo gpt-realtime-translate.");
+          return;
+        }
+
         const sessions: LiveTranslationSession[] = [];
         const events = {
           onInputDelta: handleInputDelta,
@@ -299,19 +463,16 @@ export function useRealtimeTranslation(options: Options) {
           cause && typeof cause === "object" && "code" in cause
             ? String((cause as { code?: string }).code)
             : "";
-        if (code === "OPENAI_NOT_CONFIGURED") {
+        if (code === "OPENAI_NOT_CONFIGURED" || code === "PROVIDER_DISABLED") {
           setStatus("unavailable");
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "OPENAI_API_KEY ausente. A captura local segue sem tradução.",
-          );
+          setError(cause instanceof Error ? cause.message : "Provedor indisponível.");
         } else {
           setStatus("error");
-          setError(cause instanceof Error ? cause.message : "Falha ao conectar o Realtime.");
+          setError(cause instanceof Error ? cause.message : "Falha ao conectar o provedor.");
         }
         sessionsRef.current.forEach((session) => session.close());
         sessionsRef.current = [];
+        stopRecorder();
       } finally {
         connectingRef.current = false;
       }
@@ -325,16 +486,25 @@ export function useRealtimeTranslation(options: Options) {
       options.mode,
       options.muted,
       options.translationEnabled,
+      startRecorder,
+      stopRecorder,
     ],
   );
 
   useEffect(() => {
     sessionsRef.current.forEach((session) => session.setTrackEnabled(!options.muted));
+    const recorder = recorderRef.current;
+    if (recorder && options.muted && recorder.state === "recording") {
+      recorder.pause();
+    } else if (recorder && !options.muted && recorder.state === "paused") {
+      recorder.resume();
+    }
   }, [options.muted]);
 
   useEffect(() => {
     return () => {
       clearFlushTimer();
+      recorderRef.current?.stop();
       sessionsRef.current.forEach((session) => session.close());
       sessionsRef.current = [];
     };
@@ -342,6 +512,9 @@ export function useRealtimeTranslation(options: Options) {
 
   const pauseRealtime = useCallback(async () => {
     sessionsRef.current.forEach((session) => session.setTrackEnabled(false));
+    if (recorderRef.current?.state === "recording") {
+      recorderRef.current.pause();
+    }
     await flushBuffers("pause");
     setStatus((current) =>
       current === "unavailable" || current === "error" ? current : "paused",
@@ -350,17 +523,23 @@ export function useRealtimeTranslation(options: Options) {
 
   const resumeRealtime = useCallback(() => {
     sessionsRef.current.forEach((session) => session.setTrackEnabled(!options.muted));
+    if (recorderRef.current?.state === "paused" && !options.muted) {
+      recorderRef.current.resume();
+    } else if (!recorderRef.current && engineRef.current === "chunked-stt" && streamRef.current) {
+      startRecorder(streamRef.current);
+    }
     setStatus((current) => {
       if (current === "unavailable" || current === "error") {
         return current;
       }
-      return sessionsRef.current.length > 0 ? "live" : "idle";
+      return sessionsRef.current.length > 0 || Boolean(recorderRef.current) ? "live" : "idle";
     });
-  }, [options.muted]);
+  }, [options.muted, startRecorder]);
 
   return {
     status,
     error,
+    providerName,
     partial,
     segments,
     connect,

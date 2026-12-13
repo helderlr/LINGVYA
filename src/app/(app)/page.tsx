@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { MeetingList } from "@/components/history/meeting-list";
+import { StartBidirectionalButton } from "@/components/meeting/start-bidirectional-button";
 import { Button } from "@/components/ui/button";
 import { ensureUser } from "@/lib/auth/session";
 import { formatDuration } from "@/lib/format";
@@ -24,9 +25,12 @@ export default async function DashboardPage() {
           Escolha os idiomas, abra a sala e grave o áudio localmente. A tradução em tempo real entra na
           próxima etapa.
         </p>
-        <Button asChild size="lg">
-          <Link href="/reunioes/nova">Nova reunião</Link>
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild size="lg">
+            <Link href="/reunioes/nova">Nova reunião</Link>
+          </Button>
+          <StartBidirectionalButton />
+        </div>
       </section>
 
       <section aria-label="Resumo da conta" className="grid grid-cols-2 gap-3">

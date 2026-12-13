@@ -79,6 +79,8 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
           email: true,
           preferredLanguage: true,
           timezone: true,
+          status: true,
+          lastAccessAt: true,
         },
       },
     },
@@ -91,7 +93,27 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     return null;
   }
 
-  return session.user;
+  if (session.user.status === "BLOCKED") {
+    await prisma.session.deleteMany({ where: { userId: session.user.id } }).catch(() => undefined);
+    await clearSessionCookie();
+    return null;
+  }
+
+  const stale =
+    !session.user.lastAccessAt || Date.now() - session.user.lastAccessAt.getTime() > 5 * 60 * 1000;
+  if (stale) {
+    void prisma.user
+      .update({ where: { id: session.user.id }, data: { lastAccessAt: new Date() } })
+      .catch(() => undefined);
+  }
+
+  return {
+    id: session.user.id,
+    name: session.user.name,
+    email: session.user.email,
+    preferredLanguage: session.user.preferredLanguage,
+    timezone: session.user.timezone,
+  };
 }
 
 export async function requireUser(): Promise<SessionUser> {

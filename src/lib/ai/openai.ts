@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { getApiKeyForProvider } from "@/lib/ai/providers/manager";
 import { getEnv } from "@/lib/env";
 
 const OPENAI_BASE = "https://api.openai.com/v1";
@@ -9,12 +10,19 @@ export function getOpenAiApiKey(): string | null {
   return key ? key : null;
 }
 
+export async function resolveOpenAiApiKey(): Promise<string | null> {
+  return (
+    (await getApiKeyForProvider("openai-realtime")) ||
+    (await getApiKeyForProvider("openai-audio")) ||
+    (await getApiKeyForProvider("whisper"))
+  );
+}
+
 export function requireOpenAiApiKey(): string {
   const key = getOpenAiApiKey();
   if (!key) {
     throw new Error("OPENAI_API_KEY não configurada no servidor.");
   }
-  // Garante que AUTH/DATABASE estão válidos quando usamos IA.
   getEnv();
   return key;
 }
@@ -39,7 +47,11 @@ export async function createTranslationClientSecret(input: {
   outputLanguage: string;
   includeInputTranscription?: boolean;
 }): Promise<TranslationClientSecretResponse> {
-  const apiKey = requireOpenAiApiKey();
+  const apiKey = await resolveOpenAiApiKey();
+  if (!apiKey) {
+    throw new Error("Chave OpenAI ausente (admin do provedor ou OPENAI_API_KEY).");
+  }
+  getEnv();
 
   const audio: {
     input?: { transcription: { model: string } };

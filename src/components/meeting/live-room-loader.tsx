@@ -2,6 +2,7 @@
 
 import { useParams, useSearchParams } from "next/navigation";
 
+import { BidirectionalLiveStudio } from "@/components/meeting/bidirectional-live-studio";
 import { LiveRoom } from "@/components/meeting/live-room";
 import { AUDIO_SOURCES, type AudioSource, type TranslationMode } from "@/types/meeting";
 
@@ -33,6 +34,19 @@ export function LiveRoomLoader() {
   const partMsRaw = Number(search.get("partMs"));
   const partDurationMs =
     Number.isFinite(partMsRaw) && partMsRaw >= 3000 ? Math.min(partMsRaw, 120_000) : 60_000;
+
+  if (mode === "BIDIRECTIONAL") {
+    return (
+      <BidirectionalLiveStudio
+        meetingId={meetingId}
+        title={title}
+        languageA={languageA}
+        languageB={languageB}
+        audioSource={audioSource}
+        recordingEnabled={recordingEnabled}
+      />
+    );
+  }
 
   return (
     <LiveRoom

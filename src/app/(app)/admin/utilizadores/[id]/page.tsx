@@ -1,0 +1,110 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { EditUserForm } from "@/components/admin/user-forms";
+import { getAdminUser } from "@/lib/admin/users";
+
+function fmtDate(value: Date | null | undefined) {
+  return value ? value.toISOString().replace("T", " ").slice(0, 19) + " UTC" : "—";
+}
+
+export default async function AdminUserDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const user = await getAdminUser(id);
+  if (!user) {
+    notFound();
+  }
+  const monthlyMinutes =
+    user.monthlyMeetingSecondsLimit != null
+      ? String(Math.round(user.monthlyMeetingSecondsLimit / 60))
+      : "";
+
+  return (
+    <div className="space-y-8">
+      <Link href="/admin/utilizadores" className="text-sm text-primary">
+        ← Utilizadores
+      </Link>
+      <div>
+        <p className="text-sm text-muted-foreground">{user.status === "BLOCKED" ? "bloqueado" : "ativo"}</p>
+        <h1 className="font-serif text-4xl tracking-tight">{user.name}</h1>
+        <p className="text-muted-foreground">{user.email}</p>
+      </div>
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Stat label="Data de cadastro" value={fmtDate(user.createdAt)} />
+        <Stat label="Último acesso" value={fmtDate(user.lastAccessAt)} />
+        <Stat label="Total de reuniões" value={String(user.meetingCount)} />
+        <Stat label="Minutos utilizados" value={user.minutesUsed.toFixed(1)} />
+        <Stat label="Total gasto USD" value={user.spentUsd.toFixed(4)} />
+        <Stat
+          label="Limite mensal"
+          value={
+            user.monthlyLimitSeconds == null
+              ? "sem limite no plano"
+              : `${Math.round(user.monthlyLimitSeconds / 60)} min`
+          }
+        />
+      </dl>
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h2 className="mb-4 font-semibold">Perfil, limite e estado</h2>
+        <EditUserForm
+          id={user.id}
+          name={user.name}
+          email={user.email}
+          timezone={user.timezone}
+          preferredLanguage={user.preferredLanguage}
+          monthlyMinutes={monthlyMinutes}
+          status={user.status}
+        />
+      </section>
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h2 className="mb-3 font-semibold">Sessões</h2>
+        <ul className="space-y-2 text-sm">
+          {user.sessions.map((session) => (
+            <li key={session.id} className="rounded-xl border border-border p-3">
+              {fmtDate(session.createdAt)} → {fmtDate(session.expiresAt)}
+              <span className="mt-1 block text-xs text-muted-foreground">{session.userAgent ?? "—"}</span>
+            </li>
+          ))}
+          {user.sessions.length === 0 ? <li className="text-muted-foreground">Nenhuma sessão.</li> : null}
+        </ul>
+      </section>
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h2 className="mb-3 font-semibold">Reuniões</h2>
+        <ul className="space-y-2 text-sm">
+          {user.meetings.map((meeting) => (
+            <li key={meeting.id}>
+              <Link href={`/historico/${meeting.id}`} className="text-primary">
+                {meeting.title}
+              </Link>
+              <span className="text-muted-foreground">
+                {" "}
+                · {meeting.status} · {(meeting.durationSeconds / 60).toFixed(1)} min · {fmtDate(meeting.createdAt)}
+              </span>
+            </li>
+          ))}
+          {user.meetings.length === 0 ? <li className="text-muted-foreground">Sem reuniões.</li> : null}
+        </ul>
+      </section>
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h2 className="mb-3 font-semibold">Histórico (auditoria)</h2>
+        <ul className="space-y-1 text-xs">
+          {user.auditLogs.map((log) => (
+            <li key={log.id}>
+              {fmtDate(log.createdAt)} · {log.action}
+            </li>
+          ))}
+          {user.auditLogs.length === 0 ? <li className="text-muted-foreground">Sem eventos.</li> : null}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-border bg-card p-4">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 font-semibold">{value}</dd>
+    </div>
+  );
+}

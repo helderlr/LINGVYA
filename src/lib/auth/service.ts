@@ -28,7 +28,7 @@ import {
 export class AuthError extends Error {
   constructor(
     message: string,
-    readonly code: "VALIDATION" | "CONFLICT" | "UNAUTHORIZED" | "RATE_LIMITED" | "NOT_FOUND",
+    readonly code: "VALIDATION" | "CONFLICT" | "UNAUTHORIZED" | "RATE_LIMITED" | "NOT_FOUND" | "FORBIDDEN",
   ) {
     super(message);
     this.name = "AuthError";
@@ -122,6 +122,15 @@ export async function loginUser(
   if (!user || !valid) {
     throw new AuthError("E-mail ou senha incorretos.", "UNAUTHORIZED");
   }
+
+  if (user.status === "BLOCKED") {
+    throw new AuthError("Esta conta está bloqueada.", "FORBIDDEN");
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { lastAccessAt: new Date() },
+  });
 
   const session = await createSession({
     userId: user.id,

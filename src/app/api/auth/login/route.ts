@@ -18,7 +18,9 @@ export async function POST(request: Request) {
             ? 401
             : error.code === "RATE_LIMITED"
               ? 429
-              : 400;
+              : error.code === "FORBIDDEN"
+                ? 403
+                : 400;
       return jsonError(error.message, status, error.code);
     }
     console.error("login failed");

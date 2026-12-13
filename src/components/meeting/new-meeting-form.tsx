@@ -120,7 +120,7 @@ export function NewMeetingForm() {
           <ModeCard
             selected={mode === "BIDIRECTIONAL"}
             title="Bidirecional"
-            description="Cada trecho é traduzido para o outro idioma."
+            description="Sala ao vivo A⇄B: microfone, tela e leitura em voz alta."
             onSelect={() => setMode("BIDIRECTIONAL")}
           />
         </div>

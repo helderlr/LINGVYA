@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
+import { SessionsPanel } from "@/components/settings/sessions-panel";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { UsagePanel } from "@/components/usage/usage-panel";
+import { isAdminEmail } from "@/lib/admin/guard";
 import { ensureUser } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
@@ -20,7 +23,13 @@ export default async function SettingsPage() {
           Ajuste a leitura local e gerencie a sessão da conta.
         </p>
       </div>
+      {isAdminEmail(user.email) ? (
+        <Link href="/admin" className="block rounded-2xl border border-border bg-card p-5 text-sm">
+          Administração
+        </Link>
+      ) : null}
       <UsagePanel />
+      <SessionsPanel />
       <SettingsForm userName={user.name} userEmail={user.email} />
     </div>
   );
