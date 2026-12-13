@@ -1,6 +1,5 @@
-# Credenciais fixas. Serviço NÃO se chama "postgres" (evita DNS errado na rede coolify).
-# A cada start do DB: ALTER USER garante senha = lingvya (mesmo com volume antigo / env do Coolify).
-# DBeaver: IP:5433 / lingvya / lingvya / db lingvya
+# Sem redes customizadas: Coolify/Traefik entra na rede do resource (evita Gateway Timeout).
+# Credenciais fixas. DBeaver: IP:5433 / lingvya / lingvya / db lingvya
 
 services:
   lingvya_db:
@@ -14,8 +13,6 @@ services:
       POSTGRES_DB: lingvya
     volumes:
       - lingvya_pg_data_v4:/var/lib/postgresql/data
-    networks:
-      - default
     entrypoint:
       - sh
       - -c
@@ -45,11 +42,6 @@ services:
         condition: service_healthy
     expose:
       - "3000"
-    networks:
-      - default
-      - coolify
-    labels:
-      - traefik.docker.network=coolify
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://lingvya:lingvya@lingvya_db:5432/lingvya?schema=public
@@ -70,10 +62,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
-
-networks:
-  coolify:
-    external: true
 
 volumes:
   lingvya_pg_data_v4:
