@@ -52,5 +52,7 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/api/health | grep -q '"ok":true' || exit 1
 
+# Força DATABASE_URL do Compose (Coolify às vezes injeta outra DATABASE_URL de resource Postgres).
 # migrate + start (evita shebang CRLF no Windows)
-ENTRYPOINT ["sh", "-c", "npx prisma migrate deploy && exec node server.js"]
+ENTRYPOINT ["sh", "-c", "export DATABASE_URL=\"postgresql://${POSTGRES_USER:-lingvya}:${POSTGRES_PASSWORD:-lingvya}@postgres:5432/${POSTGRES_DB:-lingvya}?schema=public\" && npx prisma migrate deploy && exec node server.js"]
+
