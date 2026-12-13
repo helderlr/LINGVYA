@@ -275,8 +275,9 @@ export function LiveRoom({
 
         {mode === "BIDIRECTIONAL" ? (
           <p className="text-xs leading-5 text-muted-foreground">
-            Bidirecional: duas sessões de tradução (saída A e saída B), conforme o padrão conversacional
-            da OpenAI. Sem auto-flip nativo em microfone misturado.
+            Bidirecional: duas saídas de tradução (A⇄B) via Realtime. Se a direção da fala ficar
+            incerta, a UI marca o trecho e usa fallback nos segmentos finais — não há detecção
+            perfeita nativa com microfone misturado.
           </p>
         ) : null}
 
@@ -418,7 +419,9 @@ export function LiveRoom({
             ))}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            Sem diarização automática nesta etapa. A voz não identifica uma pessoa.
+            Identificação de locutores é manual nesta V1 (o provedor Realtime não entrega
+            diarização automática confiável). Renomeie os rótulos acima; a voz sozinha não
+            identifica uma pessoa.
           </p>
         </fieldset>
       </div>
