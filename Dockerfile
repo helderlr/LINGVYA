@@ -52,6 +52,6 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/api/health | grep -q '"ok":true' || exit 1
 
-# URL fixa do Postgres do Compose (Coolify às vezes sobrescreve DATABASE_URL com outro resource).
-ENTRYPOINT ["sh", "-c", "export DATABASE_URL='postgresql://lingvya:lingvya@postgres:5432/lingvya?schema=public' && npx prisma migrate deploy && exec node server.js"]
+# Host = serviço Compose lingvya_db (não "postgres", evita DNS na rede coolify).
+ENTRYPOINT ["sh", "-c", "export DATABASE_URL='postgresql://lingvya:lingvya@lingvya_db:5432/lingvya?schema=public' && npx prisma migrate deploy && exec node server.js"]
 

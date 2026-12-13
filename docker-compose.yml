@@ -1,9 +1,9 @@
-# Stack app + Postgres no mesmo Compose.
-# Credenciais FIXAS no Compose (evita P1000 por env/volume desalinhados no Coolify).
-# DBeaver: IP_VPS:5433 / lingvya / lingvya / db lingvya
+# Credenciais fixas. Serviço NÃO se chama "postgres" (evita DNS errado na rede coolify).
+# A cada start do DB: ALTER USER garante senha = lingvya (mesmo com volume antigo / env do Coolify).
+# DBeaver: IP:5433 / lingvya / lingvya / db lingvya
 
 services:
-  postgres:
+  lingvya_db:
     image: postgres:16-alpine
     restart: unless-stopped
     ports:
@@ -13,15 +13,27 @@ services:
       POSTGRES_PASSWORD: lingvya
       POSTGRES_DB: lingvya
     volumes:
-      # v3 = volume novo (força init com senha lingvya)
-      - lingvya_pg_data_v3:/var/lib/postgresql/data
+      - lingvya_pg_data_v4:/var/lib/postgresql/data
     networks:
       - default
+    entrypoint:
+      - sh
+      - -c
+      - |
+        docker-entrypoint.sh postgres &
+        pid=$$!
+        for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+          pg_isready -U lingvya -d lingvya && break
+          sleep 1
+        done
+        psql -U lingvya -d lingvya -c "ALTER USER lingvya WITH PASSWORD 'lingvya';" || true
+        wait $$pid
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lingvya -d lingvya"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 15
+      start_period: 20s
 
   app:
     build:
@@ -29,7 +41,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     depends_on:
-      postgres:
+      lingvya_db:
         condition: service_healthy
     expose:
       - "3000"
@@ -40,11 +52,7 @@ services:
       - traefik.docker.network=coolify
     environment:
       NODE_ENV: production
-      POSTGRES_USER: lingvya
-      POSTGRES_PASSWORD: lingvya
-      POSTGRES_DB: lingvya
-      # Literal: Coolify não pode sobrescrever com qnnsvle4 se o entrypoint reexportar
-      DATABASE_URL: postgresql://lingvya:lingvya@postgres:5432/lingvya?schema=public
+      DATABASE_URL: postgresql://lingvya:lingvya@lingvya_db:5432/lingvya?schema=public
       AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET é obrigatório}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_POST_MEETING_MODEL: ${OPENAI_POST_MEETING_MODEL:-gpt-4o-mini}
@@ -68,4 +76,4 @@ networks:
     external: true
 
 volumes:
-  lingvya_pg_data_v3:
+  lingvya_pg_data_v4:
