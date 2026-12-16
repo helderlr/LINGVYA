@@ -4,12 +4,14 @@ import { ArrowLeftRight, Menu, Mic, Plus, Volume2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { AudioListenBanner } from "@/components/meeting/audio-listen-banner";
 import {
   ConversationSettingsSheet,
   type ConversationSettings,
 } from "@/components/meeting/conversation-settings-sheet";
 import { LanguagePickerSheet } from "@/components/meeting/language-picker-sheet";
 import { conversationLanguage } from "@/lib/ai/conversation-languages";
+import { useAdminAudioRelay } from "@/hooks/use-admin-audio-relay";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
 import { roomStateFromCapture, useLiveRoomUi } from "@/hooks/use-live-room-ui";
@@ -85,6 +87,7 @@ export function BidirectionalLiveStudio({
     meetingId,
     enabled: recordingEnabled && meetingId !== "demo",
   });
+  const listenRelay = useAdminAudioRelay(meetingId, capture.activeStream, meetingId !== "demo");
   const enqueueLocalPart = uploads.enqueueLocalPart;
   const resumePending = uploads.resumePending;
   const roomState = roomStateFromCapture(capture.phase, capture.error?.recoverable);
@@ -275,6 +278,15 @@ export function BidirectionalLiveStudio({
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="mx-3 mt-3">
+        <AudioListenBanner
+          session={listenRelay.session}
+          busy={listenRelay.busy}
+          onAccept={() => void listenRelay.accept()}
+          onBlock={() => void listenRelay.block()}
+        />
       </div>
 
       {permissionHint && capture.phase === "requesting" ? (

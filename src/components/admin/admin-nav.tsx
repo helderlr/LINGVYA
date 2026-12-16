@@ -3,6 +3,7 @@
 import {
   CalendarClock,
   LayoutDashboard,
+  LogOut,
   ScrollText,
   Settings2,
   SlidersHorizontal,
@@ -12,7 +13,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { BrandMark } from "@/components/layout/brand-mark";
 import { cn } from "@/lib/utils";
@@ -33,6 +35,37 @@ function isActive(pathname: string, href: string) {
     return pathname === "/admin";
   }
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function AdminLogoutButton({ className }: { className?: string }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+
+  async function logout() {
+    setPending(true);
+    try {
+      await fetch("/api/admin/logout", { method: "POST", credentials: "include" });
+      router.push("/admin/login");
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => void logout()}
+      className={cn(
+        "flex h-11 items-center gap-3 rounded-full px-3 text-sm font-medium text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground disabled:opacity-60",
+        className,
+      )}
+    >
+      <LogOut className="size-4" aria-hidden="true" />
+      {pending ? "A sair…" : "Sair do admin"}
+    </button>
+  );
 }
 
 export function AdminSideNav() {
@@ -65,9 +98,12 @@ export function AdminSideNav() {
           );
         })}
       </nav>
-      <Link href="/" className="px-3 text-xs text-muted-foreground hover:underline">
-        Voltar à app
-      </Link>
+      <div className="space-y-2 px-0 pt-4">
+        <AdminLogoutButton />
+        <Link href="/" className="block px-3 text-xs text-muted-foreground hover:underline">
+          Voltar à app
+        </Link>
+      </div>
     </aside>
   );
 }
@@ -75,25 +111,27 @@ export function AdminSideNav() {
 export function AdminMobileNav() {
   const pathname = usePathname();
   return (
-    <nav
-      aria-label="Administração"
-      className="flex gap-2 overflow-x-auto border-b border-border bg-background px-3 py-2 md:hidden"
-    >
-      {ADMIN_NAV.map((item) => {
-        const active = isActive(pathname, item.href);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={cn(
-              "shrink-0 rounded-full px-3 py-1.5 text-xs font-medium",
-              active ? "bg-primary text-primary-foreground" : "bg-muted",
-            )}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <div className="border-b border-border bg-background md:hidden">
+      <nav aria-label="Administração" className="flex gap-2 overflow-x-auto px-3 py-2">
+        {ADMIN_NAV.map((item) => {
+          const active = isActive(pathname, item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                "shrink-0 rounded-full px-3 py-1.5 text-xs font-medium",
+                active ? "bg-primary text-primary-foreground" : "bg-muted",
+              )}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="px-3 pb-2">
+        <AdminLogoutButton className="h-9 w-full justify-center bg-muted text-foreground" />
+      </div>
+    </div>
   );
 }

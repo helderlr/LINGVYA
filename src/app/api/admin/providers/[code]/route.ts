@@ -57,7 +57,7 @@ export async function PATCH(request: Request, context: Ctx) {
     },
   });
   await writeAuditLog({
-    userId: admin.id,
+    userId: null,
     action: "admin.provider.update",
     metadata: { code, ...parsed.data },
   });

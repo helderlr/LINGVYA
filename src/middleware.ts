@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { ADMIN_COOKIE_NAME, verifyAdminToken } from "@/lib/admin/session";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/constants";
 
 const AUTH_PATHS = ["/login", "/cadastro", "/recuperar-senha"];
@@ -9,6 +10,13 @@ function isPublicPath(pathname: string): boolean {
     return true;
   }
   if (pathname.startsWith("/api/auth/")) {
+    return true;
+  }
+  if (
+    pathname === "/admin/login" ||
+    pathname === "/api/admin/login" ||
+    pathname === "/api/admin/logout"
+  ) {
     return true;
   }
   if (pathname.startsWith("/compartilhado/") || pathname.startsWith("/api/shared/")) {
@@ -29,16 +37,42 @@ function isPublicPath(pathname: string): boolean {
   return false;
 }
 
+function isAdminArea(pathname: string): boolean {
+  return pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/api/admin/");
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const nextAction = request.headers.get("next-action");
-  // Scanners (React2Shell) enviam Next-Action: x. IDs reais têm 42 caracteres.
   if (nextAction && nextAction.length !== 42) {
     return new NextResponse("Invalid Server Action request.", { status: 400 });
   }
-  const hasSession = Boolean(request.cookies.get(SESSION_COOKIE_NAME)?.value);
 
-  if (!hasSession && !isPublicPath(pathname)) {
+  const hasUserSession = Boolean(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  const hasAdmin = verifyAdminToken(request.cookies.get(ADMIN_COOKIE_NAME)?.value);
+
+  if (
+    isAdminArea(pathname) &&
+    pathname !== "/admin/login" &&
+    pathname !== "/api/admin/login" &&
+    pathname !== "/api/admin/logout"
+  ) {
+    if (!hasAdmin) {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json(
+          { error: "Acesso administrativo necessário.", code: "ADMIN_UNAUTHORIZED" },
+          { status: 401 },
+        );
+      }
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = "/admin/login";
+      loginUrl.search = "";
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next();
+  }
+
+  if (!hasUserSession && !isPublicPath(pathname)) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
         { error: "Autenticação necessária.", code: "UNAUTHORIZED" },
@@ -52,7 +86,7 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (hasSession && AUTH_PATHS.some((path) => pathname === path)) {
+  if (hasUserSession && AUTH_PATHS.some((path) => pathname === path)) {
     const home = request.nextUrl.clone();
     home.pathname = "/";
     home.search = "";

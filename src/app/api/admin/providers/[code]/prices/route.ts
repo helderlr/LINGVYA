@@ -48,7 +48,7 @@ export async function POST(request: Request, context: Ctx) {
     },
   });
   await writeAuditLog({
-    userId: admin.id,
+    userId: null,
     action: "admin.provider.price.create",
     metadata: { code, priceId: price.id, unit: parsed.data.unit },
   });

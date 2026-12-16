@@ -96,6 +96,8 @@ model User {
   lastAccessAt                 DateTime?
   /// null = usa o limite do plano
   monthlyMeetingSecondsLimit   Int?
+  /// Opt-in: admin pode pedir acompanhamento de áudio ao vivo (utilizador pode bloquear na sala).
+  adminAudioAccompanimentAllowed Boolean           @default(false)
   createdAt                    DateTime          @default(now())
   updatedAt                    DateTime          @updatedAt
 
@@ -108,7 +110,50 @@ model User {
   entitlement        UserEntitlement?
   costRecords        CostRecord[]
   usageSchedules     UsageSchedule[]
+  audioListenSessions AudioListenSession[]
 
+  @@index([createdAt])
+}
+
+enum AudioListenStatus {
+  REQUESTED
+  ACTIVE
+  BLOCKED
+  ENDED
+}
+
+/// Acompanhamento de áudio ao vivo pelo admin — só com consentimento e sem chunks se bloqueado.
+model AudioListenSession {
+  id         String            @id @default(cuid())
+  userId     String
+  meetingId  String
+  status     AudioListenStatus @default(REQUESTED)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+  startedAt  DateTime?
+  endedAt    DateTime?
+
+  user    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meeting Meeting            @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  chunks  AudioListenChunk[]
+
+  @@index([userId, status])
+  @@index([meetingId, status])
+}
+
+model AudioListenChunk {
+  id        String   @id @default(cuid())
+  sessionId String
+  sequence  Int
+  mimeType  String
+  /// Áudio efémero (base64); limpo após leitura ou TTL curto.
+  payload   String
+  createdAt DateTime @default(now())
+
+  session AudioListenSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, sequence])
+  @@index([sessionId, sequence])
   @@index([createdAt])
 }
 
@@ -205,6 +250,7 @@ model Meeting {
   usageEvents UsageEvent[]
   shareLinks ShareLink[]
   auditLogs  AuditLog[]
+  audioListenSessions AudioListenSession[]
 
   @@index([userId, createdAt])
   @@index([userId, status])

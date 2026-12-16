@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="LINGVYA">
   <rect width="512" height="512" rx="96" fill="#0f766e"/>
-  <rect x="112" y="112" width="288" height="288" rx="48" fill="#f4f1ea"/>
-  <text x="256" y="310" text-anchor="middle" font-family="Georgia, serif" font-size="180" fill="#0f766e">L</text>
+  <rect x="72" y="72" width="368" height="368" rx="64" fill="#f4f1ea"/>
+  <g fill="#0f766e">
+    <rect x="156" y="210" width="28" height="92" rx="14"/>
+    <rect x="208" y="168" width="28" height="176" rx="14"/>
+    <rect x="260" y="128" width="28" height="256" rx="14"/>
+    <rect x="312" y="184" width="28" height="144" rx="14"/>
+    <rect x="364" y="156" width="28" height="200" rx="14"/>
+  </g>
 </svg>

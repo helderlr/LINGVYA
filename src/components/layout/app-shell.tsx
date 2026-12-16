@@ -10,9 +10,10 @@ import { ThemeToggle } from "@/components/theme-toggle";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const live = pathname.includes("/ao-vivo");
-  const admin = pathname.startsWith("/admin");
+  const adminLogin = pathname === "/admin/login";
+  const admin = pathname.startsWith("/admin") && !adminLogin;
 
-  if (live) {
+  if (live || adminLogin) {
     return <div className="min-h-dvh bg-background">{children}</div>;
   }
 

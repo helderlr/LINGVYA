@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     return jsonError(parsed.error.issues[0]?.message ?? "Dados inválidos.", 400);
   }
   try {
-    const user = await createAdminUser({ ...parsed.data, actorId: admin.id });
+    const user = await createAdminUser({ ...parsed.data, actorId: null });
     return jsonOk({
       user: { id: user.id, name: user.name, email: user.email, status: user.status },
     });

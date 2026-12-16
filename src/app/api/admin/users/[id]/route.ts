@@ -37,11 +37,11 @@ export async function PATCH(request: Request, context: Ctx) {
     return jsonError(parsed.error.issues[0]?.message ?? "Dados inválidos.", 400);
   }
   if (parsed.data.status) {
-    await setUserStatus(id, parsed.data.status, admin.id);
+    await setUserStatus(id, parsed.data.status, null);
   }
   const { status: _s, ...rest } = parsed.data;
   if (Object.keys(rest).length > 0) {
-    await updateAdminUser(id, { ...rest, actorId: admin.id });
+    await updateAdminUser(id, { ...rest, actorId: null });
   }
   const user = await getAdminUser(id);
   return jsonOk({ user });

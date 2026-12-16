@@ -2,9 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
+import { AdminAudioListenPanel } from "@/components/admin/audio-listen-panel";
 import { EditUserForm } from "@/components/admin/user-forms";
+import { UserSessionsPanel } from "@/components/admin/user-sessions-panel";
 import { getAdminUser } from "@/lib/admin/users";
 import { languageWithFlag } from "@/lib/ai/conversation-languages";
+import { getAdminListenSnapshot } from "@/lib/audio/listen-service";
 
 function fmtDate(value: Date | null | undefined) {
   return value ? value.toISOString().replace("T", " ").slice(0, 19) + " UTC" : "—";
@@ -17,6 +20,7 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
   if (!user) {
     notFound();
   }
+  const listen = await getAdminListenSnapshot(id);
   const monthlyMinutes =
     user.monthlyMeetingSecondsLimit != null
       ? String(Math.round(user.monthlyMeetingSecondsLimit / 60))
@@ -28,7 +32,12 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
         ← Utilizadores
       </Link>
       <div>
-        <p className="text-sm text-muted-foreground">{user.status === "BLOCKED" ? "bloqueado" : "ativo"}</p>
+        <p className="text-sm text-muted-foreground">
+          {user.status === "BLOCKED" ? "bloqueado" : "ativo"}
+          {" · "}
+          {user.online ? "online" : "offline"}
+          {user.activeSessionCount > 0 ? ` · ${user.activeSessionCount} sessão(ões)` : ""}
+        </p>
         <h1 className="font-serif text-4xl tracking-tight">{user.name}</h1>
         <p className="text-muted-foreground">{user.email}</p>
       </div>
@@ -47,7 +56,21 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
               : `${Math.round(user.monthlyLimitSeconds / 60)} min`
           }
         />
+        <Stat label="Conexão" value={user.online ? "conectado (sessão + acesso recente)" : "desconectado"} />
+        <Stat
+          label="Áudio admin"
+          value={
+            listen.allowed
+              ? listen.liveMeeting
+                ? "opt-in · reunião ao vivo"
+                : "opt-in · sem reunião ao vivo"
+              : "sem consentimento"
+          }
+        />
       </dl>
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <AdminAudioListenPanel userId={user.id} />
+      </section>
       <section className="rounded-2xl border border-border bg-card p-5">
         <h2 className="mb-4 font-semibold">Perfil, limite e estado</h2>
         <EditUserForm
@@ -61,16 +84,7 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
         />
       </section>
       <section className="rounded-2xl border border-border bg-card p-5">
-        <h2 className="mb-3 font-semibold">Sessões</h2>
-        <ul className="space-y-2 text-sm">
-          {user.sessions.map((session) => (
-            <li key={session.id} className="rounded-xl border border-border p-3">
-              {fmtDate(session.createdAt)} → {fmtDate(session.expiresAt)}
-              <span className="mt-1 block text-xs text-muted-foreground">{session.userAgent ?? "—"}</span>
-            </li>
-          ))}
-          {user.sessions.length === 0 ? <li className="text-muted-foreground">Nenhuma sessão.</li> : null}
-        </ul>
+        <UserSessionsPanel userId={user.id} sessions={user.sessions} />
       </section>
       <section className="rounded-2xl border border-border bg-card p-5">
         <h2 className="mb-3 font-semibold">Reuniões</h2>

@@ -25,16 +25,16 @@ export async function PUT(request: Request, context: Ctx) {
       providerCode: code,
       ciphertext: encryptSecret(secret),
       lastFour,
-      updatedById: admin.id,
+      updatedById: null,
     },
     update: {
       ciphertext: encryptSecret(secret),
       lastFour,
-      updatedById: admin.id,
+      updatedById: null,
     },
   });
   await writeAuditLog({
-    userId: admin.id,
+    userId: null,
     action: "admin.provider.credential.update",
     metadata: { code, lastFour },
   });

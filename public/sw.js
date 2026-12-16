@@ -1,6 +1,13 @@
 /* LINGVYA service worker — cache só de shell/estáticos. Sem APIs privadas. */
 const CACHE = "lingvya-shell-v1";
-const PRECACHE = ["/offline.html", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const PRECACHE = [
+  "/offline.html",
+  "/manifest.webmanifest",
+  "/icons/icon-180.png",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+];
 
 function shouldNeverCache(pathname) {
   if (pathname.startsWith("/api/")) return true;

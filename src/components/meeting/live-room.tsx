@@ -4,12 +4,14 @@ import { ArrowLeftRight, ArrowRight, Mic, MicOff, Square } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { AudioListenBanner } from "@/components/meeting/audio-listen-banner";
 import { LevelMeter } from "@/components/meeting/level-meter";
 import { LocalPartsPlayer } from "@/components/meeting/local-parts-player";
 import { TranscriptSegmentCard } from "@/components/meeting/transcript-segment";
 import { UploadQueueStatus } from "@/components/meeting/upload-queue-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useAdminAudioRelay } from "@/hooks/use-admin-audio-relay";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
 import { roomStateFromCapture, useLiveRoomUi } from "@/hooks/use-live-room-ui";
@@ -71,6 +73,7 @@ export function LiveRoom({
     meetingId,
     enabled: recordingEnabled && meetingId !== "demo",
   });
+  const listenRelay = useAdminAudioRelay(meetingId, capture.activeStream, meetingId !== "demo");
   const enqueueLocalPart = uploads.enqueueLocalPart;
   const resumePending = uploads.resumePending;
   const roomState = roomStateFromCapture(capture.phase, capture.error?.recoverable);
@@ -220,6 +223,12 @@ export function LiveRoom({
       </header>
 
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-4">
+        <AudioListenBanner
+          session={listenRelay.session}
+          busy={listenRelay.busy}
+          onAccept={() => void listenRelay.accept()}
+          onBlock={() => void listenRelay.block()}
+        />
         <p
           role="status"
           className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-6 text-muted-foreground"

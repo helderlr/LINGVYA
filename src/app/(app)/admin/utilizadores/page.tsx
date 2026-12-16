@@ -28,6 +28,7 @@ export default async function AdminUsersPage() {
             <tr className="border-b text-muted-foreground">
               <th className="px-4 py-3">Nome</th>
               <th>Estado</th>
+              <th>Online</th>
               <th>Idioma</th>
               <th>Cadastro</th>
               <th>Último acesso</th>
@@ -47,6 +48,16 @@ export default async function AdminUsersPage() {
                   <p className="text-xs text-muted-foreground">{user.email}</p>
                 </td>
                 <td>{user.status === "BLOCKED" ? "bloqueado" : "ativo"}</td>
+                <td>
+                  <span className={user.online ? "font-medium text-emerald-600" : "text-muted-foreground"}>
+                    {user.online ? "sim" : "não"}
+                  </span>
+                  {user.activeSessionCount > 0 ? (
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {user.activeSessionCount} sessão(ões)
+                    </span>
+                  ) : null}
+                </td>
                 <td>{languageWithFlag(user.preferredLanguage)}</td>
                 <td>{fmtDate(user.createdAt)}</td>
                 <td>{fmtDate(user.lastAccessAt)}</td>

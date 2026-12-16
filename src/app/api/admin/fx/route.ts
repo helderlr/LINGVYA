@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     data: { usdBrl: parsed.data.usdBrl, source: parsed.data.source, capturedAt: new Date() },
   });
   await writeAuditLog({
-    userId: admin.id,
+    userId: null,
     action: "admin.fx.update",
     metadata: { id: row.id, usdBrl: parsed.data.usdBrl, source: parsed.data.source },
   });

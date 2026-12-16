@@ -13,6 +13,7 @@ describe("pwa cache policy", () => {
   it("permite estáticos do shell", () => {
     expect(isStaticAssetPath("/_next/static/chunks/app.js")).toBe(true);
     expect(isStaticAssetPath("/icons/icon-192.png")).toBe(true);
+    expect(isStaticAssetPath("/icons/icon-maskable-512.png")).toBe(true);
     expect(isStaticAssetPath("/manifest.webmanifest")).toBe(true);
     expect(shouldNeverCache("/icons/icon-192.png")).toBe(false);
   });

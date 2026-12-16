@@ -25,23 +25,37 @@ export async function listAdminUsers() {
   const spentMap = new Map(spent.map((row) => [row.userId, Number(row._sum.usdAmount ?? 0)]));
   const minMap = new Map(minutes.map((row) => [row.userId, Number(row._sum.durationSeconds ?? 0) / 60]));
 
-  return users.map((user) => ({
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    status: user.status,
-    timezone: user.timezone,
-    preferredLanguage: user.preferredLanguage,
-    createdAt: user.createdAt,
-    lastAccessAt: user.lastAccessAt,
-    meetingCount: user._count.meetings,
-    sessionCount: user._count.sessions,
-    minutesUsed: minMap.get(user.id) ?? 0,
-    spentUsd: spentMap.get(user.id) ?? 0,
-    monthlyMeetingSecondsLimit:
-      user.monthlyMeetingSecondsLimit ?? user.entitlement?.plan.monthlyMeetingSecondsLimit ?? null,
-    planName: user.entitlement?.plan.name ?? null,
-  }));
+  const now = new Date();
+  const activeSessions = await prisma.session.groupBy({
+    by: ["userId"],
+    where: { expiresAt: { gt: now } },
+    _count: { _all: true },
+  });
+  const activeMap = new Map(activeSessions.map((row) => [row.userId, row._count._all]));
+
+  return users.map((user) => {
+    const activeCount = activeMap.get(user.id) ?? 0;
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      status: user.status,
+      timezone: user.timezone,
+      preferredLanguage: user.preferredLanguage,
+      adminAudioAccompanimentAllowed: user.adminAudioAccompanimentAllowed,
+      createdAt: user.createdAt,
+      lastAccessAt: user.lastAccessAt,
+      meetingCount: user._count.meetings,
+      sessionCount: user._count.sessions,
+      activeSessionCount: activeCount,
+      online: isUserOnline(user.lastAccessAt, activeCount > 0),
+      minutesUsed: minMap.get(user.id) ?? 0,
+      spentUsd: spentMap.get(user.id) ?? 0,
+      monthlyMeetingSecondsLimit:
+        user.monthlyMeetingSecondsLimit ?? user.entitlement?.plan.monthlyMeetingSecondsLimit ?? null,
+      planName: user.entitlement?.plan.name ?? null,
+    };
+  });
 }
 
 export async function getAdminUser(id: string) {
@@ -70,15 +84,21 @@ export async function getAdminUser(id: string) {
     prisma.meeting.aggregate({ where: { userId: id }, _sum: { durationSeconds: true }, _count: true }),
   ]);
 
+  const now = new Date();
   const { passwordHash: _omit, sessions, ...safe } = user;
+  const mappedSessions = sessions.map((item) => ({
+    id: item.id,
+    createdAt: item.createdAt,
+    expiresAt: item.expiresAt,
+    userAgent: item.userAgent,
+    active: item.expiresAt > now,
+  }));
+  const activeSessionCount = mappedSessions.filter((item) => item.active).length;
   return {
     ...safe,
-    sessions: sessions.map((item) => ({
-      id: item.id,
-      createdAt: item.createdAt,
-      expiresAt: item.expiresAt,
-      userAgent: item.userAgent,
-    })),
+    sessions: mappedSessions,
+    activeSessionCount,
+    online: isUserOnline(user.lastAccessAt, activeSessionCount > 0),
     spentUsd: Number(spent._sum.usdAmount ?? 0),
     spentBrl: Number(spent._sum.brlAmount ?? 0),
     minutesUsed: Number(minutes._sum.durationSeconds ?? 0) / 60,
@@ -94,7 +114,7 @@ export async function createAdminUser(input: {
   timezone?: string;
   preferredLanguage?: string;
   monthlyMeetingSecondsLimit?: number | null;
-  actorId: string;
+  actorId?: string | null;
 }) {
   const passwordHash = await hashPassword(input.password);
   try {
@@ -111,7 +131,7 @@ export async function createAdminUser(input: {
     });
     await ensureUserEntitlement(user.id);
     await writeAuditLog({
-      userId: input.actorId,
+      userId: input.actorId ?? null,
       action: "admin.user.create",
       metadata: { targetUserId: user.id, email: user.email },
     });
@@ -133,7 +153,7 @@ export async function updateAdminUser(
     preferredLanguage?: string;
     monthlyMeetingSecondsLimit?: number | null;
     password?: string;
-    actorId: string;
+    actorId?: string | null;
   },
 ) {
   const data: Prisma.UserUpdateInput = {};
@@ -149,22 +169,29 @@ export async function updateAdminUser(
   }
   const user = await prisma.user.update({ where: { id }, data });
   await writeAuditLog({
-    userId: input.actorId,
+    userId: input.actorId ?? null,
     action: "admin.user.update",
     metadata: { targetUserId: id },
   });
   return user;
 }
 
-export async function setUserStatus(id: string, status: UserAccountStatus, actorId: string) {
+export async function setUserStatus(id: string, status: UserAccountStatus, actorId?: string | null) {
   const user = await prisma.user.update({ where: { id }, data: { status } });
   if (status === "BLOCKED") {
     await prisma.session.deleteMany({ where: { userId: id } });
   }
   await writeAuditLog({
-    userId: actorId,
+    userId: actorId ?? null,
     action: status === "BLOCKED" ? "admin.user.block" : "admin.user.activate",
     metadata: { targetUserId: id, status },
   });
   return user;
+}
+
+const ONLINE_MS = 15 * 60 * 1000;
+
+export function isUserOnline(lastAccessAt: Date | null | undefined, hasActiveSession: boolean): boolean {
+  if (!hasActiveSession || !lastAccessAt) return false;
+  return Date.now() - lastAccessAt.getTime() <= ONLINE_MS;
 }

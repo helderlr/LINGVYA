@@ -23,7 +23,7 @@ export async function PUT(request: Request) {
     update: { providerCode: parsed.data.providerCode },
   });
   await writeAuditLog({
-    userId: admin.id,
+    userId: null,
     action: "admin.feature.binding",
     metadata: parsed.data,
   });

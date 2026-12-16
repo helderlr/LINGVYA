@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 
+import { AudioAccompanimentSettings } from "@/components/settings/audio-accompaniment-settings";
 import { SessionsPanel } from "@/components/settings/sessions-panel";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { UsagePanel } from "@/components/usage/usage-panel";
-import { isAdminEmail } from "@/lib/admin/guard";
+import { getAudioAccompanimentPreference } from "@/lib/audio/listen-service";
 import { ensureUser } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 
 export default async function SettingsPage() {
   const user = await ensureUser();
+  const audioAllowed = await getAudioAccompanimentPreference(user.id);
 
   return (
     <div className="space-y-6">
@@ -23,12 +24,8 @@ export default async function SettingsPage() {
           Ajuste a leitura local e gerencie a sessão da conta.
         </p>
       </div>
-      {isAdminEmail(user.email) ? (
-        <Link href="/admin" className="block rounded-2xl border border-border bg-card p-5 text-sm">
-          Administração
-        </Link>
-      ) : null}
       <UsagePanel />
+      <AudioAccompanimentSettings initialAllowed={audioAllowed} />
       <SessionsPanel />
       <SettingsForm userName={user.name} userEmail={user.email} />
     </div>

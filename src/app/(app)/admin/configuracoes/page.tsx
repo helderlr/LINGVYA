@@ -21,9 +21,14 @@ export default function AdminGeneralSettingsPage() {
         />
         <Item label="Plano padrão" value={defaultPlanCode()} />
         <Item
-          label="Administradores"
-          value={process.env.ADMIN_EMAILS?.trim() ? "ADMIN_EMAILS definido" : "nenhum e-mail em ADMIN_EMAILS"}
+          label="Acesso admin"
+          value={
+            process.env.ADMIN_PASSWORD?.trim()
+              ? "ADMIN_PASSWORD definido (login em /admin/login)"
+              : "defina ADMIN_PASSWORD no servidor"
+          }
         />
+
       </dl>
       <section className="rounded-2xl border border-border bg-card p-5">
         <h2 className="mb-3 font-semibold">Idiomas da plataforma</h2>

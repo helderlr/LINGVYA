@@ -150,23 +150,13 @@ export function EditUserForm({
       <div className="flex flex-wrap gap-2">
         {status === "BLOCKED" ? (
           <Button type="button" onClick={() => void patch({ status: "ACTIVE" })}>
-            Reativar / ativar
+            Ativar / reativar
           </Button>
         ) : (
           <Button type="button" variant="destructive" onClick={() => void patch({ status: "BLOCKED" })}>
-            Bloquear
+            Bloquear utilizador
           </Button>
         )}
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={async () => {
-            await fetch(`/api/admin/users/${id}/sessions`, { method: "DELETE" });
-            router.refresh();
-          }}
-        >
-          Encerrar todas as sessões
-        </Button>
       </div>
       {msg ? <p className="text-sm text-muted-foreground">{msg}</p> : null}
     </div>
