@@ -23,12 +23,13 @@ export async function POST(request: Request) {
     return jsonError("Senha incorreta.", 401);
   }
 
-  if (!createAdminSessionToken()) {
+  const token = await createAdminSessionToken();
+  if (!token) {
     return jsonError("Defina ADMIN_PASSWORD ou ADMIN_SESSION_SECRET.", 503);
   }
 
   const response = jsonOk({ ok: true });
-  applyAdminSessionCookie(response);
+  await applyAdminSessionCookie(response);
   await writeAuditLog({ action: "admin.login.ok" });
   return response;
 }

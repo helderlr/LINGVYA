@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { ADMIN_COOKIE_NAME, verifyAdminToken } from "@/lib/admin/session";
+import { ADMIN_COOKIE_NAME, verifyAdminToken } from "@/lib/admin/admin-token";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/constants";
 
 const AUTH_PATHS = ["/login", "/cadastro", "/recuperar-senha"];
@@ -41,7 +41,7 @@ function isAdminArea(pathname: string): boolean {
   return pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/api/admin/");
 }
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const nextAction = request.headers.get("next-action");
   if (nextAction && nextAction.length !== 42) {
@@ -49,7 +49,7 @@ export function middleware(request: NextRequest) {
   }
 
   const hasUserSession = Boolean(request.cookies.get(SESSION_COOKIE_NAME)?.value);
-  const hasAdmin = verifyAdminToken(request.cookies.get(ADMIN_COOKIE_NAME)?.value);
+  const hasAdmin = await verifyAdminToken(request.cookies.get(ADMIN_COOKIE_NAME)?.value);
 
   if (
     isAdminArea(pathname) &&
