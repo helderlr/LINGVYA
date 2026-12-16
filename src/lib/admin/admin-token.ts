@@ -13,7 +13,7 @@ function getSigningSecret(): string {
   return normalizeEnvValue(process.env.ADMIN_PASSWORD);
 }
 
-function utf8Bytes(value: string): Uint8Array {
+function utf8Bytes(value: string): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(value);
 }
 
@@ -57,7 +57,7 @@ async function hmacSha256Base64Url(secret: string, payload: string): Promise<str
     ["sign"],
   );
   const signature = await crypto.subtle.sign("HMAC", key, utf8Bytes(payload));
-  return toBase64Url(new Uint8Array(signature));
+  return toBase64Url(new Uint8Array(signature as ArrayBuffer));
 }
 
 export function isAdminPasswordConfigured(): boolean {
