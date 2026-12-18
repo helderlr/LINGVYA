@@ -16,7 +16,7 @@ function base64ToBlob(base64: string, mimeType: string) {
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return new Blob([bytes], { type: mimeType });
+  return new Blob([bytes], { type: mimeType || "audio/webm" });
 }
 
 export function AdminAudioListenPanel({ userId }: { userId: string }) {
@@ -24,9 +24,12 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [chunksHeard, setChunksHeard] = useState(0);
+  const [statusLine, setStatusLine] = useState<string | null>(null);
   const afterRef = useRef(-1);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const queueRef = useRef<string[]>([]);
+  const playingRef = useRef(false);
 
   async function refresh() {
     const response = await fetch(`/api/admin/users/${userId}/audio-listen`);
@@ -50,6 +53,36 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       return;
     }
     let cancelled = false;
+
+    async function playNext() {
+      if (cancelled || playingRef.current) return;
+      const url = queueRef.current.shift();
+      if (!url) return;
+      playingRef.current = true;
+      const audio = audioRef.current ?? new Audio();
+      audioRef.current = audio;
+      audio.src = url;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        playingRef.current = false;
+        void playNext();
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        playingRef.current = false;
+        setStatusLine("Falha ao tocar um pedaço de áudio (formato).");
+        void playNext();
+      };
+      try {
+        await audio.play();
+        setStatusLine("A reproduzir áudio da sala…");
+      } catch {
+        playingRef.current = false;
+        setStatusLine("O browser bloqueou o áudio. Clique de novo em Ouvir.");
+        URL.revokeObjectURL(url);
+      }
+    }
+
     const tick = async () => {
       const response = await fetch(
         `/api/admin/users/${userId}/audio-listen?sessionId=${encodeURIComponent(snap.session!.id)}&after=${afterRef.current}`,
@@ -65,28 +98,30 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
         await refresh();
         return;
       }
-      for (const chunk of data.chunks ?? []) {
+      const chunks = data.chunks ?? [];
+      if (chunks.length === 0) {
+        setStatusLine((prev) =>
+          chunksHeard > 0 ? prev : "À espera de áudio… o utilizador precisa do microfone ligado na sala.",
+        );
+        return;
+      }
+      for (const chunk of chunks) {
         afterRef.current = Math.max(afterRef.current, chunk.sequence);
         const blob = base64ToBlob(chunk.payload, chunk.mimeType);
         const url = URL.createObjectURL(blob);
         queueRef.current.push(url);
-        const audio = audioRef.current ?? new Audio();
-        audioRef.current = audio;
-        audio.src = url;
-        try {
-          await audio.play();
-        } catch {
-          /* autoplay policies */
-        }
+        setChunksHeard((n) => n + 1);
       }
+      void playNext();
     };
+
     void tick();
     const timer = window.setInterval(() => void tick(), 1200);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [listening, snap?.session?.id, snap?.session?.status, userId]);
+  }, [chunksHeard, listening, snap?.session?.id, snap?.session?.status, userId]);
 
   useEffect(() => {
     return () => {
@@ -109,6 +144,8 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
         return;
       }
       afterRef.current = -1;
+      setChunksHeard(0);
+      setListening(false);
       await refresh();
     } finally {
       setBusy(false);
@@ -127,6 +164,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
         { method: "DELETE" },
       );
       setListening(false);
+      setStatusLine(null);
       await refresh();
     } finally {
       setBusy(false);
@@ -156,6 +194,10 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
           <dt className="text-xs text-muted-foreground">Pedido / sessão</dt>
           <dd className="font-medium">{snap?.session ? snap.session.status : "—"}</dd>
         </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Pedaços recebidos</dt>
+          <dd className="font-medium">{chunksHeard}</dd>
+        </div>
       </dl>
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={busy || !snap?.allowed || !snap.liveMeeting} onClick={() => void requestListen()}>
@@ -169,6 +211,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
             onClick={() => {
               setListening(true);
               setError(null);
+              setStatusLine("A ligar reprodução…");
             }}
           >
             {listening ? "A ouvir…" : "Ouvir áudio autorizado"}
@@ -180,6 +223,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
           </Button>
         ) : null}
       </div>
+      {statusLine ? <p className="text-sm text-muted-foreground">{statusLine}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
     </div>
   );
