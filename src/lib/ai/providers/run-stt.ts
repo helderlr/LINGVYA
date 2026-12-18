@@ -42,21 +42,33 @@ export async function runAudioTranslation(code: string, input: SttRequest): Prom
   return openaiTranslateFile(apiKey, input, model);
 }
 
+function cleanAudioMime(mimeType: string | undefined): string {
+  const base = (mimeType || "audio/webm").split(";")[0]?.trim().toLowerCase() || "audio/webm";
+  if (base.includes("webm")) return "audio/webm";
+  if (base.includes("ogg")) return "audio/ogg";
+  if (base.includes("mp4") || base.includes("m4a") || base.includes("aac")) return "audio/mp4";
+  if (base.includes("mpeg") || base.includes("mp3")) return "audio/mpeg";
+  if (base.includes("wav")) return "audio/wav";
+  return base;
+}
+
 async function transcribeDeepgram(apiKey: string, input: SttRequest): Promise<SttResult> {
   const params = new URLSearchParams({ model: input.model || "nova-2" });
   if (input.detectLanguage) {
     params.set("detect_language", "true");
   } else if (input.languageHint) {
-    params.set("language", input.languageHint);
+    // Deepgram espera código curto (en, pt, etc.).
+    params.set("language", input.languageHint.split("-")[0]?.toLowerCase() || input.languageHint);
   }
   if (input.diarize) {
-    params.set("diarize_model", "latest");
+    params.set("diarize", "true");
   }
+  const contentType = cleanAudioMime(input.mimeType);
   const response = await fetch(`https://api.deepgram.com/v1/listen?${params}`, {
     method: "POST",
     headers: {
       Authorization: `Token ${apiKey}`,
-      "Content-Type": input.mimeType || "audio/webm",
+      "Content-Type": contentType,
     },
     body: new Uint8Array(input.audio),
   });

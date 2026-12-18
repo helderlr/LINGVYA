@@ -10,7 +10,8 @@ import { toRealtimeOutputLanguage } from "@/lib/ai/languages";
 import type { TranscriptSegment, TranslationMode } from "@/types/meeting";
 
 const SILENCE_FLUSH_MS = 2000;
-const CHUNK_MS = 2800;
+/** Segmentos completos (stop/start), não timeslice — evita WebM corrupto no Deepgram/mobile. */
+const STT_SEGMENT_MS = 3000;
 
 type LiveBuffers = {
   input: string;
@@ -140,6 +141,9 @@ export function useRealtimeTranslation(options: Options) {
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const sessionsRef = useRef<LiveTranslationSession[]>([]);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const segmentTimerRef = useRef<number | null>(null);
+  const recorderAliveRef = useRef(false);
+  const mimeRef = useRef<string | undefined>(undefined);
   const streamRef = useRef<MediaStream | null>(null);
   const buffersRef = useRef<LiveBuffers>(emptyBuffers(options.mode));
   const sequenceRef = useRef(0);
@@ -291,61 +295,74 @@ export function useRealtimeTranslation(options: Options) {
     [options.mode, scheduleFlush],
   );
 
-  const stopRecorder = useCallback(() => {
-    const recorder = recorderRef.current;
-    recorderRef.current = null;
-    if (recorder && recorder.state !== "inactive") {
-      recorder.stop();
+  const clearSegmentTimer = useCallback(() => {
+    if (segmentTimerRef.current !== null) {
+      window.clearTimeout(segmentTimerRef.current);
+      segmentTimerRef.current = null;
     }
   }, []);
 
-  const startRecorder = useCallback(
-    (stream: MediaStream) => {
-      const mime = pickRecorderMime();
-      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-      recorderRef.current = recorder;
-      recorder.ondataavailable = (event) => {
-        if (!event.data || event.data.size < 1200) {
+  const stopRecorder = useCallback(() => {
+    recorderAliveRef.current = false;
+    clearSegmentTimer();
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (recorder && recorder.state !== "inactive") {
+      try {
+        recorder.ondataavailable = null;
+        recorder.stop();
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [clearSegmentTimer]);
+
+  const enqueueSttBlob = useCallback(
+    (blob: Blob) => {
+      if (!blob.size || blob.size < 200) {
+        return;
+      }
+      const mime = mimeRef.current;
+      sendQueueRef.current = sendQueueRef.current.then(async () => {
+        const body = new FormData();
+        // Content-Type limpo (sem codecs=) — Deepgram rejeita menos pedaços.
+        const cleanMime = (blob.type || mime || "audio/webm").split(";")[0]?.trim() || "audio/webm";
+        const named = new Blob([blob], { type: cleanMime });
+        body.append("audio", named, `chunk.${cleanMime.includes("mp4") ? "mp4" : "webm"}`);
+        body.append("languageA", options.languageA);
+        body.append("languageB", options.languageB);
+        body.append("translate", options.translationEnabled ? "1" : "0");
+        const response = await fetch(`/api/meetings/${options.meetingId}/live/stt`, {
+          method: "POST",
+          body,
+        });
+        const data = (await response.json()) as {
+          text?: string;
+          translatedText?: string;
+          language?: string;
+          speakerLabel?: string;
+          confidence?: number;
+          error?: string;
+          translationNote?: string | null;
+        };
+        if (!response.ok) {
+          setError(data.error ?? "Falha na transcrição.");
           return;
         }
-        const blob = event.data;
-        sendQueueRef.current = sendQueueRef.current.then(async () => {
-          const body = new FormData();
-          body.append("audio", blob, `chunk.${mime?.includes("mp4") ? "mp4" : "webm"}`);
-          body.append("languageA", options.languageA);
-          body.append("languageB", options.languageB);
-          body.append("translate", options.translationEnabled ? "1" : "0");
-          const response = await fetch(`/api/meetings/${options.meetingId}/live/stt`, {
-            method: "POST",
-            body,
-          });
-          const data = (await response.json()) as {
-            text?: string;
-            translatedText?: string;
-            language?: string;
-            speakerLabel?: string;
-            confidence?: number;
-            error?: string;
-            translationNote?: string | null;
-          };
-          if (!response.ok) {
-            setError(data.error ?? "Falha na transcrição.");
-            return;
-          }
-          if (data.translationNote) {
-            setError(data.translationNote);
-          }
-          setPartial({ source: data.text ?? "", translation: data.translatedText ?? "" });
-          pushChunkSegment({
-            sourceText: data.text ?? "",
-            translatedText: data.translatedText ?? "",
-            language: data.language,
-            speakerLabel: data.speakerLabel,
-            confidence: data.confidence,
-          });
+        if (data.translationNote) {
+          setError(data.translationNote);
+        } else {
+          setError(null);
+        }
+        setPartial({ source: data.text ?? "", translation: data.translatedText ?? "" });
+        pushChunkSegment({
+          sourceText: data.text ?? "",
+          translatedText: data.translatedText ?? "",
+          language: data.language,
+          speakerLabel: data.speakerLabel,
+          confidence: data.confidence,
         });
-      };
-      recorder.start(CHUNK_MS);
+      });
     },
     [
       options.languageA,
@@ -354,6 +371,55 @@ export function useRealtimeTranslation(options: Options) {
       options.translationEnabled,
       pushChunkSegment,
     ],
+  );
+
+  const startRecorder = useCallback(
+    (stream: MediaStream) => {
+      stopRecorder();
+      streamRef.current = stream;
+      recorderAliveRef.current = true;
+      mimeRef.current = pickRecorderMime();
+
+      const startSegment = () => {
+        if (!recorderAliveRef.current || !streamRef.current) {
+          return;
+        }
+        const mime = mimeRef.current;
+        let recorder: MediaRecorder;
+        try {
+          recorder = mime
+            ? new MediaRecorder(streamRef.current, { mimeType: mime })
+            : new MediaRecorder(streamRef.current);
+        } catch {
+          setError("Gravação de áudio indisponível neste navegador.");
+          return;
+        }
+        recorderRef.current = recorder;
+        recorder.ondataavailable = (event) => {
+          if (event.data?.size) {
+            enqueueSttBlob(event.data);
+          }
+        };
+        recorder.start();
+        clearSegmentTimer();
+        segmentTimerRef.current = window.setTimeout(() => {
+          const current = recorderRef.current;
+          if (!current || current.state === "inactive") {
+            startSegment();
+            return;
+          }
+          try {
+            current.stop();
+          } catch {
+            /* ignore */
+          }
+          segmentTimerRef.current = window.setTimeout(() => startSegment(), 80);
+        }, STT_SEGMENT_MS);
+      };
+
+      startSegment();
+    },
+    [clearSegmentTimer, enqueueSttBlob, stopRecorder],
   );
 
   const disconnect = useCallback(async () => {

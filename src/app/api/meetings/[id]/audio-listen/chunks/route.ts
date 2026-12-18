@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 const schema = z.object({
   sequence: z.number().int().nonnegative(),
   mimeType: z.string().min(3).max(120),
-  payloadBase64: z.string().min(1).max(120_000),
+  payloadBase64: z.string().min(1).max(200_000),
 });
 
 export async function POST(request: Request, context: Ctx) {

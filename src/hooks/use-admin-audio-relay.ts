@@ -83,7 +83,8 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
       sequenceRef.current += 1;
       try {
         const payloadBase64 = await blobToBase64(blob);
-        if (payloadBase64.length > 120_000) return;
+        // ~200k chars ≈ pedaço curto; acima disso o POST seria rejeitado.
+        if (payloadBase64.length > 200_000) return;
         await fetch(`/api/meetings/${meetingId}/audio-listen/chunks`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -140,15 +141,26 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
       stopRecorder();
       return;
     }
-    if (recorderRef.current && streamRef.current === stream && aliveRef.current) {
+    if (recorderRef.current && aliveRef.current) {
       return;
     }
     stopRecorder();
+    // Clonar tracks: evita conflito com o MediaRecorder do STT/Deepgram no mesmo stream.
+    const cloned = new MediaStream(
+      stream.getAudioTracks().map((track) => {
+        const copy = track.clone();
+        copy.enabled = track.enabled;
+        return copy;
+      }),
+    );
     aliveRef.current = true;
-    streamRef.current = stream;
+    streamRef.current = cloned;
     mimeRef.current = pickPreferredAudioMimeType((type) => MediaRecorder.isTypeSupported(type));
     startSegment();
-    return () => stopRecorder();
+    return () => {
+      stopRecorder();
+      cloned.getTracks().forEach((track) => track.stop());
+    };
   }, [enabled, meetingId, startSegment, state.session?.status, stopRecorder, stream]);
 
   async function accept() {

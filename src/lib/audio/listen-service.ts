@@ -13,7 +13,7 @@ const LIVE_STATUSES: MeetingStatus[] = [
 ];
 
 const CHUNK_TTL_MS = 45_000;
-const MAX_PAYLOAD_CHARS = 120_000;
+const MAX_PAYLOAD_CHARS = 200_000;
 const MAX_CHUNKS_PER_POLL = 12;
 
 export class AudioListenError extends Error {
