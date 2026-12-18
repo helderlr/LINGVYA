@@ -62,6 +62,7 @@ export function BidirectionalLiveStudio({
     floatingSubtitles: false,
     showSpeechButton: true,
     realtimeSpeech: false,
+    playTranslationAudio: true,
     speakingRate: 1,
     voicePref: "auto",
     splitScreen: false,
@@ -82,6 +83,7 @@ export function BidirectionalLiveStudio({
     languageB,
     translationEnabled: true,
     muted: capture.muted || capture.phase === "paused",
+    playTranslationAudio: settings.playTranslationAudio,
   });
   const uploads = useAudioUploadQueue({
     meetingId,
@@ -284,6 +286,9 @@ export function BidirectionalLiveStudio({
         <AudioListenBanner
           session={listenRelay.session}
           busy={listenRelay.busy}
+          uploading={listenRelay.uploading}
+          uploadCount={listenRelay.uploadCount}
+          lastUploadError={listenRelay.lastUploadError}
           onAccept={() => void listenRelay.accept()}
           onBlock={() => void listenRelay.block()}
         />
@@ -325,14 +330,14 @@ export function BidirectionalLiveStudio({
               partial={realtime.partial}
               side="original"
               showSpeech={settings.showSpeechButton}
-              onSpeak={(text, lang) => tts.speak(text, lang)}
+              onSpeak={(text, lang) => tts.speakForced(text, lang)}
             />
             <BubbleColumn
               segments={realtime.segments}
               partial={realtime.partial}
               side="translation"
               showSpeech={settings.showSpeechButton}
-              onSpeak={(text, lang) => tts.speak(text, lang)}
+              onSpeak={(text, lang) => tts.speakForced(text, lang)}
             />
           </div>
         ) : (
@@ -343,7 +348,7 @@ export function BidirectionalLiveStudio({
                 segment={segment}
                 view={view}
                 showSpeech={settings.showSpeechButton}
-                onSpeak={(text, lang) => tts.speak(text, lang)}
+                onSpeak={(text, lang) => tts.speakForced(text, lang)}
               />
             ))}
             {realtime.partial.source || realtime.partial.translation ? (
@@ -363,7 +368,7 @@ export function BidirectionalLiveStudio({
                 }}
                 view={view}
                 showSpeech={settings.showSpeechButton}
-                onSpeak={(text, lang) => tts.speak(text, lang)}
+                onSpeak={(text, lang) => tts.speakForced(text, lang)}
               />
             ) : null}
           </>

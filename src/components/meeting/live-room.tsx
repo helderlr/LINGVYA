@@ -68,6 +68,7 @@ export function LiveRoom({
     languageB,
     translationEnabled,
     muted: capture.muted || capture.phase === "paused",
+    playTranslationAudio: true,
   });
   const uploads = useAudioUploadQueue({
     meetingId,
@@ -226,6 +227,9 @@ export function LiveRoom({
         <AudioListenBanner
           session={listenRelay.session}
           busy={listenRelay.busy}
+          uploading={listenRelay.uploading}
+          uploadCount={listenRelay.uploadCount}
+          lastUploadError={listenRelay.lastUploadError}
           onAccept={() => void listenRelay.accept()}
           onBlock={() => void listenRelay.block()}
         />

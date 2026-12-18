@@ -11,6 +11,8 @@ export type ConversationSettings = {
   floatingSubtitles: boolean;
   showSpeechButton: boolean;
   realtimeSpeech: boolean;
+  /** Voz traduzida da OpenAI (WebRTC). Independente do TTS do browser. */
+  playTranslationAudio: boolean;
   speakingRate: number;
   voicePref: SpeechVoicePref;
   splitScreen: boolean;
@@ -91,6 +93,18 @@ export function ConversationSettingsSheet({
               <Toggle
                 checked={value.realtimeSpeech && ttsSupported}
                 onChange={(checked) => set("realtimeSpeech", checked && ttsSupported)}
+              />
+            </label>
+            <label className="flex min-h-16 items-start gap-3 border-t border-white/10 px-4 py-3">
+              <span className="flex-1">
+                <span className="block">Áudio da tradução (OpenAI)</span>
+                <span className="text-xs text-white/45">
+                  Silencia a voz automática da sessão Realtime. Não afecta legendas nem o microfone.
+                </span>
+              </span>
+              <Toggle
+                checked={value.playTranslationAudio}
+                onChange={(checked) => set("playTranslationAudio", checked)}
               />
             </label>
             <div className="border-t border-white/10 px-4 py-4">

@@ -23,6 +23,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [listenEpoch, setListenEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
   const [chunksHeard, setChunksHeard] = useState(0);
   const [statusLine, setStatusLine] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       return;
     }
     let cancelled = false;
+    const sessionId = snap.session.id;
 
     async function playNext() {
       if (cancelled || playingRef.current) return;
@@ -85,7 +87,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
 
     const tick = async () => {
       const response = await fetch(
-        `/api/admin/users/${userId}/audio-listen?sessionId=${encodeURIComponent(snap.session!.id)}&after=${afterRef.current}`,
+        `/api/admin/users/${userId}/audio-listen?sessionId=${encodeURIComponent(sessionId)}&after=${afterRef.current}`,
       );
       if (!response.ok || cancelled) return;
       const data = (await response.json()) as {
@@ -101,7 +103,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       const chunks = data.chunks ?? [];
       if (chunks.length === 0) {
         setStatusLine((prev) =>
-          chunksHeard > 0 ? prev : "À espera de áudio… o utilizador precisa do microfone ligado na sala.",
+          prev?.startsWith("A reproduzir") ? prev : "À espera de áudio… o utilizador precisa autorizar e ter o microfone ligado.",
         );
         return;
       }
@@ -121,7 +123,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [chunksHeard, listening, snap?.session?.id, snap?.session?.status, userId]);
+  }, [listenEpoch, listening, snap?.session?.id, snap?.session?.status, userId]);
 
   useEffect(() => {
     return () => {
@@ -209,7 +211,16 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
             variant="secondary"
             disabled={busy}
             onClick={() => {
+              afterRef.current = -1;
+              setChunksHeard(0);
+              for (const url of queueRef.current) {
+                URL.revokeObjectURL(url);
+              }
+              queueRef.current = [];
+              playingRef.current = false;
+              audioRef.current?.pause();
               setListening(true);
+              setListenEpoch((n) => n + 1);
               setError(null);
               setStatusLine("A ligar reprodução…");
             }}

@@ -45,13 +45,17 @@ export function useSpeechPlayback() {
     window.speechSynthesis.cancel();
   }, []);
 
-  const speak = useCallback(
-    (text: string, lang: string) => {
+  const speakNow = useCallback(
+    (text: string, lang: string, opts?: { force?: boolean }) => {
       const trimmed = text.trim();
-      if (!enabled || !trimmed || typeof window === "undefined" || !window.speechSynthesis) {
+      if (!trimmed || typeof window === "undefined" || !window.speechSynthesis) {
         return;
       }
-      if (trimmed === lastSpokenRef.current) {
+      // Auto-fala exige toggle; toque no ícone (force) fala sempre.
+      if (!opts?.force && !enabled) {
+        return;
+      }
+      if (!opts?.force && trimmed === lastSpokenRef.current) {
         return;
       }
       lastSpokenRef.current = trimmed;
@@ -68,6 +72,12 @@ export function useSpeechPlayback() {
     [enabled, rate, voicePref],
   );
 
+  const speak = useCallback((text: string, lang: string) => speakNow(text, lang), [speakNow]);
+  const speakForced = useCallback(
+    (text: string, lang: string) => speakNow(text, lang, { force: true }),
+    [speakNow],
+  );
+
   useEffect(() => {
     return () => stop();
   }, [stop]);
@@ -81,6 +91,7 @@ export function useSpeechPlayback() {
     setRate,
     supported,
     speak,
+    speakForced,
     stop,
   };
 }

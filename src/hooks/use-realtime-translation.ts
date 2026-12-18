@@ -9,9 +9,28 @@ import {
 import { toRealtimeOutputLanguage } from "@/lib/ai/languages";
 import type { TranscriptSegment, TranslationMode } from "@/types/meeting";
 
-const SILENCE_FLUSH_MS = 2000;
+/** Fecha o balão parcial mais cedo (antes: 2s) para leitura frase a frase. */
+const SILENCE_FLUSH_MS = 900;
 /** Segmentos completos (stop/start), não timeslice — evita WebM corrupto no Deepgram/mobile. */
 const STT_SEGMENT_MS = 3000;
+
+const SENTENCE_END = /[.!?…。！？]["'”’)\]»]*\s*$/u;
+
+function shouldFlushPhrase(buffer: LiveBuffers): boolean {
+  const input = buffer.input.trim();
+  const output = buffer.output.trim();
+  if (output.length >= 8 && SENTENCE_END.test(output)) {
+    return true;
+  }
+  if (input.length >= 12 && SENTENCE_END.test(input) && output.length >= 3) {
+    return true;
+  }
+  // Evita um único balão gigante se a API não mandar pontuação.
+  if (input.length + output.length >= 220) {
+    return true;
+  }
+  return false;
+}
 
 type LiveBuffers = {
   input: string;
@@ -35,6 +54,8 @@ type Options = {
   languageB: string;
   translationEnabled: boolean;
   muted: boolean;
+  /** Se false, silencia a voz traduzida da OpenAI (WebRTC). */
+  playTranslationAudio?: boolean;
 };
 
 type Pipeline = {
@@ -273,9 +294,13 @@ export function useRealtimeTranslation(options: Options) {
         source: buffersRef.current.input,
         translation: buffersRef.current.output,
       });
+      if (shouldFlushPhrase(buffersRef.current)) {
+        void flushBuffers("silence");
+        return;
+      }
       scheduleFlush();
     },
-    [options.mode, scheduleFlush],
+    [flushBuffers, options.mode, scheduleFlush],
   );
 
   const handleOutputDelta = useCallback(
@@ -290,9 +315,13 @@ export function useRealtimeTranslation(options: Options) {
         source: buffersRef.current.input,
         translation: buffersRef.current.output,
       });
+      if (shouldFlushPhrase(buffersRef.current)) {
+        void flushBuffers("silence");
+        return;
+      }
       scheduleFlush();
     },
-    [options.mode, scheduleFlush],
+    [flushBuffers, options.mode, scheduleFlush],
   );
 
   const clearSegmentTimer = useCallback(() => {
@@ -490,6 +519,8 @@ export function useRealtimeTranslation(options: Options) {
           },
         };
 
+        const playAudio = options.playTranslationAudio !== false;
+
         if (options.mode === "FIXED") {
           const secret = await fetchSecret(options.meetingId, outB);
           sessions.push(
@@ -498,6 +529,7 @@ export function useRealtimeTranslation(options: Options) {
               secret,
               stream,
               events,
+              remoteAudioMuted: !playAudio,
             }),
           );
         } else {
@@ -511,12 +543,14 @@ export function useRealtimeTranslation(options: Options) {
               secret: secretAb,
               stream,
               events,
+              remoteAudioMuted: !playAudio,
             }),
             await connectTranslationSession({
               key: "b_to_a",
               secret: secretBa,
               stream,
               events,
+              remoteAudioMuted: !playAudio,
             }),
           );
         }
@@ -551,6 +585,7 @@ export function useRealtimeTranslation(options: Options) {
       options.meetingId,
       options.mode,
       options.muted,
+      options.playTranslationAudio,
       options.translationEnabled,
       startRecorder,
       stopRecorder,
@@ -566,6 +601,11 @@ export function useRealtimeTranslation(options: Options) {
       recorder.resume();
     }
   }, [options.muted]);
+
+  useEffect(() => {
+    const muted = options.playTranslationAudio === false;
+    sessionsRef.current.forEach((session) => session.setRemoteAudioMuted(muted));
+  }, [options.playTranslationAudio]);
 
   useEffect(() => {
     return () => {

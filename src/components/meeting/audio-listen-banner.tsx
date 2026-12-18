@@ -7,11 +7,17 @@ type Session = { id: string; status: "REQUESTED" | "ACTIVE" | "BLOCKED" | "ENDED
 export function AudioListenBanner({
   session,
   busy,
+  uploading,
+  uploadCount,
+  lastUploadError,
   onAccept,
   onBlock,
 }: {
   session: Session | null;
   busy: boolean;
+  uploading?: boolean;
+  uploadCount?: number;
+  lastUploadError?: string | null;
   onAccept: () => void;
   onBlock: () => void;
 }) {
@@ -20,6 +26,7 @@ export function AudioListenBanner({
   }
 
   const requested = session.status === "REQUESTED";
+  const active = session.status === "ACTIVE";
 
   return (
     <div
@@ -34,6 +41,15 @@ export function AudioListenBanner({
       <p className="mt-1 text-xs opacity-90">
         Só envia áudio depois de autorizar. Pode bloquear a qualquer momento.
       </p>
+      {active ? (
+        <p className="mt-1 text-xs opacity-90">
+          {lastUploadError
+            ? `Envio com erro: ${lastUploadError}`
+            : uploading || (uploadCount ?? 0) > 0
+              ? `A enviar áudio… ${uploadCount ?? 0} pedaço(s) enviados.`
+              : "À espera do microfone / gravação para enviar áudio."}
+        </p>
+      ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {requested ? (
           <Button type="button" size="sm" disabled={busy} onClick={onAccept}>

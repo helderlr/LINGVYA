@@ -11,8 +11,7 @@ type State = {
   session: { id: string; status: ListenStatus } | null;
 };
 
-/** Segmentos curtos mas com ficheiro completo (stop/start), para o admin conseguir tocar. */
-const SEGMENT_MS = 2500;
+const SEGMENT_MS = 2800;
 
 async function blobToBase64(blob: Blob): Promise<string> {
   const buffer = await blob.arrayBuffer();
@@ -28,12 +27,18 @@ async function blobToBase64(blob: Blob): Promise<string> {
 export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null, enabled: boolean) {
   const [state, setState] = useState<State>({ allowed: false, session: null });
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadCount, setUploadCount] = useState(0);
+  const [lastUploadError, setLastUploadError] = useState<string | null>(null);
+
   const sequenceRef = useRef(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const segmentTimerRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const mimeRef = useRef<string | null>(null);
   const aliveRef = useRef(false);
+  const meetingIdRef = useRef(meetingId);
+  meetingIdRef.current = meetingId;
 
   const refresh = useCallback(async () => {
     if (!enabled || meetingId === "demo") return;
@@ -67,59 +72,80 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
     recorderRef.current = null;
     if (recorder && recorder.state !== "inactive") {
       try {
-        recorder.ondataavailable = null;
         recorder.stop();
       } catch {
         /* ignore */
       }
     }
+    const current = streamRef.current;
     streamRef.current = null;
+    current?.getTracks().forEach((track) => {
+      try {
+        track.stop();
+      } catch {
+        /* ignore */
+      }
+    });
+    setUploading(false);
   }, [clearSegmentTimer]);
 
-  const uploadBlob = useCallback(
-    async (blob: Blob, mimeType: string) => {
-      if (!blob.size) return;
-      const sequence = sequenceRef.current;
-      sequenceRef.current += 1;
-      try {
-        const payloadBase64 = await blobToBase64(blob);
-        // ~200k chars ≈ pedaço curto; acima disso o POST seria rejeitado.
-        if (payloadBase64.length > 200_000) return;
-        await fetch(`/api/meetings/${meetingId}/audio-listen/chunks`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sequence,
-            mimeType: blob.type || mimeType || "audio/webm",
-            payloadBase64,
-          }),
-        });
-      } catch {
-        /* ignore transient */
+  const uploadBlob = useCallback(async (blob: Blob, mimeType: string) => {
+    if (!blob.size) return;
+    const sequence = sequenceRef.current;
+    sequenceRef.current += 1;
+    try {
+      const payloadBase64 = await blobToBase64(blob);
+      if (payloadBase64.length > 200_000) {
+        setLastUploadError("Pedaço demasiado grande.");
+        return;
       }
-    },
-    [meetingId],
-  );
+      const cleanMime = (blob.type || mimeType || "audio/webm").split(";")[0]?.trim() || "audio/webm";
+      const response = await fetch(`/api/meetings/${meetingIdRef.current}/audio-listen/chunks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sequence,
+          mimeType: cleanMime,
+          payloadBase64,
+        }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        setLastUploadError(data.error ?? `HTTP ${response.status}`);
+        return;
+      }
+      setLastUploadError(null);
+      setUploadCount((n) => n + 1);
+    } catch (error) {
+      setLastUploadError(error instanceof Error ? error.message : "Falha de rede");
+    }
+  }, []);
 
-  const startSegment = useCallback(() => {
+  const startSegmentRef = useRef<() => void>(() => undefined);
+
+  startSegmentRef.current = () => {
     if (!aliveRef.current || !streamRef.current) return;
     const stream = streamRef.current;
     const mimeType = mimeRef.current;
     try {
       const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24_000 })
-        : new MediaRecorder(stream, { audioBitsPerSecond: 24_000 });
+        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32_000 })
+        : new MediaRecorder(stream, { audioBitsPerSecond: 32_000 });
       recorderRef.current = recorder;
       recorder.ondataavailable = (event) => {
         if (!event.data.size) return;
         void uploadBlob(event.data, mimeType || event.data.type || "audio/webm");
       };
+      recorder.onerror = () => {
+        setLastUploadError("MediaRecorder falhou.");
+      };
       recorder.start();
+      setUploading(true);
       clearSegmentTimer();
       segmentTimerRef.current = window.setTimeout(() => {
         const current = recorderRef.current;
         if (!current || current.state === "inactive") {
-          startSegment();
+          startSegmentRef.current();
           return;
         }
         try {
@@ -127,13 +153,19 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
         } catch {
           /* ignore */
         }
-        // Novo segmento após o stop libertar o blob completo.
-        segmentTimerRef.current = window.setTimeout(() => startSegment(), 80);
+        segmentTimerRef.current = window.setTimeout(() => startSegmentRef.current(), 100);
       }, SEGMENT_MS);
-    } catch {
+    } catch (error) {
+      setLastUploadError(error instanceof Error ? error.message : "Não foi possível gravar para o admin.");
       stopRecorder();
     }
-  }, [clearSegmentTimer, stopRecorder, uploadBlob]);
+  };
+
+  const streamKey =
+    stream
+      ?.getAudioTracks()
+      .map((track) => `${track.id}:${track.readyState}`)
+      .join("|") ?? "";
 
   useEffect(() => {
     const active = state.session?.status === "ACTIVE";
@@ -141,27 +173,36 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
       stopRecorder();
       return;
     }
-    if (recorderRef.current && aliveRef.current) {
+
+    const liveTracks = stream.getAudioTracks().filter((track) => track.readyState === "live");
+    if (liveTracks.length === 0) {
+      setLastUploadError("Microfone sem track ativa.");
+      stopRecorder();
       return;
     }
+
     stopRecorder();
-    // Clonar tracks: evita conflito com o MediaRecorder do STT/Deepgram no mesmo stream.
     const cloned = new MediaStream(
-      stream.getAudioTracks().map((track) => {
+      liveTracks.map((track) => {
         const copy = track.clone();
-        copy.enabled = track.enabled;
+        copy.enabled = true;
         return copy;
       }),
     );
     aliveRef.current = true;
     streamRef.current = cloned;
     mimeRef.current = pickPreferredAudioMimeType((type) => MediaRecorder.isTypeSupported(type));
-    startSegment();
+    sequenceRef.current = 0;
+    setUploadCount(0);
+    setLastUploadError(null);
+    startSegmentRef.current();
+
     return () => {
       stopRecorder();
-      cloned.getTracks().forEach((track) => track.stop());
     };
-  }, [enabled, meetingId, startSegment, state.session?.status, stopRecorder, stream]);
+    // streamKey evita reinícios por nova referência do mesmo MediaStream.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, meetingId, state.session?.status, streamKey]);
 
   async function accept() {
     setBusy(true);
@@ -196,6 +237,9 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
     allowed: state.allowed,
     session: state.session,
     busy,
+    uploading,
+    uploadCount,
+    lastUploadError,
     accept,
     block,
     refresh,

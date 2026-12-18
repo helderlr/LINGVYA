@@ -18,6 +18,8 @@ export type LiveTranslationSession = {
   pc: RTCPeerConnection;
   close: () => void;
   setTrackEnabled: (enabled: boolean) => void;
+  /** Silencia a voz traduzida da OpenAI (áudio remoto WebRTC). */
+  setRemoteAudioMuted: (muted: boolean) => void;
 };
 
 type RealtimeEvent = {
@@ -35,14 +37,18 @@ export async function connectTranslationSession(input: {
   secret: TranslationSecret;
   stream: MediaStream;
   events: TranslationSessionEvents;
+  /** Se true, não toca a voz traduzida da OpenAI. */
+  remoteAudioMuted?: boolean;
 }): Promise<LiveTranslationSession> {
   const pc = new RTCPeerConnection();
   const audioEl = document.createElement("audio");
   audioEl.autoplay = true;
+  audioEl.muted = Boolean(input.remoteAudioMuted);
   audioEl.setAttribute("data-lingvya-realtime", input.key);
 
   pc.ontrack = (event) => {
     audioEl.srcObject = event.streams[0] ?? null;
+    void audioEl.play().catch(() => undefined);
   };
 
   const channel = pc.createDataChannel("oai-events");
@@ -117,6 +123,9 @@ export async function connectTranslationSession(input: {
           sender.track.enabled = enabled;
         }
       });
+    },
+    setRemoteAudioMuted: (muted: boolean) => {
+      audioEl.muted = muted;
     },
   };
 }
