@@ -69,7 +69,10 @@ export async function createTranslationClientSecret(input: {
   }
 
   const body = {
-    expires_after: { seconds: 600 },
+    expires_after: {
+      anchor: "created_at",
+      seconds: 600,
+    },
     session: {
       model: "gpt-realtime-translate",
       audio,
