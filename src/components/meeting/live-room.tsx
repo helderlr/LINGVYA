@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useRegisterListenStream } from "@/hooks/listen-stream-context";
+import { useTranslationVoicePref } from "@/hooks/use-translation-voice-pref";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
 import { roomStateFromCapture, useLiveRoomUi } from "@/hooks/use-live-room-ui";
@@ -56,7 +57,7 @@ export function LiveRoom({
   translationEnabled: boolean;
   partDurationMs?: number;
 }) {
-  const [playTranslationAudio, setPlayTranslationAudio] = useState(true);
+  const { playTranslationAudio, setPlayTranslationAudio } = useTranslationVoicePref();
   const capture = useAudioCapture({
     source: audioSource,
     recordingEnabled,
@@ -231,7 +232,7 @@ export function LiveRoom({
             <div>
               <Label htmlFor="play-translation-audio">Voz da tradução (OpenAI)</Label>
               <p className="text-xs text-muted-foreground">
-                Desligue para não ouvir a voz traduzida. Legendas e microfone continuam.
+                Mesma opção de Configurações do app. Legendas e microfone continuam.
               </p>
             </div>
             <Switch

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AudioAccompanimentSettings } from "@/components/settings/audio-accompaniment-settings";
 import { SessionsPanel } from "@/components/settings/sessions-panel";
 import { SettingsForm } from "@/components/settings/settings-form";
+import { TranslationVoiceSettings } from "@/components/settings/translation-voice-settings";
 import { UsagePanel } from "@/components/usage/usage-panel";
 import { getAudioAccompanimentPreference } from "@/lib/audio/listen-service";
 import { ensureUser } from "@/lib/auth/session";
@@ -25,6 +26,7 @@ export default async function SettingsPage() {
         </p>
       </div>
       <UsagePanel />
+      <TranslationVoiceSettings />
       <AudioAccompanimentSettings initialAllowed={audioAllowed} />
       <SessionsPanel />
       <SettingsForm userName={user.name} userEmail={user.email} />

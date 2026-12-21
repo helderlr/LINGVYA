@@ -11,6 +11,7 @@ import {
 import { LanguagePickerSheet } from "@/components/meeting/language-picker-sheet";
 import { conversationLanguage } from "@/lib/ai/conversation-languages";
 import { useRegisterListenStream } from "@/hooks/listen-stream-context";
+import { useTranslationVoicePref } from "@/hooks/use-translation-voice-pref";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
 import { roomStateFromCapture, useLiveRoomUi } from "@/hooks/use-live-room-ui";
@@ -68,6 +69,7 @@ export function BidirectionalLiveStudio({
   });
   const [busy, setBusy] = useState(false);
   const [permissionHint, setPermissionHint] = useState(false);
+  const { playTranslationAudio, setPlayTranslationAudio } = useTranslationVoicePref();
   const tts = useSpeechPlayback();
   const capture = useAudioCapture({
     source: settings.audioSource,
@@ -82,7 +84,7 @@ export function BidirectionalLiveStudio({
     languageB,
     translationEnabled: true,
     muted: capture.muted || capture.phase === "paused",
-    playTranslationAudio: settings.playTranslationAudio,
+    playTranslationAudio,
   });
   const uploads = useAudioUploadQueue({
     meetingId,
@@ -434,9 +436,14 @@ export function BidirectionalLiveStudio({
       />
       <ConversationSettingsSheet
         open={settingsOpen}
-        value={settings}
+        value={{ ...settings, playTranslationAudio }}
         ttsSupported={tts.supported}
-        onChange={setSettings}
+        onChange={(next) => {
+          setSettings(next);
+          if (next.playTranslationAudio !== playTranslationAudio) {
+            setPlayTranslationAudio(next.playTranslationAudio);
+          }
+        }}
         onClose={() => setSettingsOpen(false)}
       />
     </div>
