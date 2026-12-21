@@ -38,7 +38,10 @@ export async function getAudioAccompanimentPreference(userId: string) {
 export async function setAudioAccompanimentPreference(userId: string, allowed: boolean) {
   const user = await prisma.user.update({
     where: { id: userId },
-    data: { adminAudioAccompanimentAllowed: allowed },
+    data: {
+      adminAudioAccompanimentAllowed: allowed,
+      ...(allowed ? {} : { adminAudioListenNoticeSeen: false }),
+    },
     select: { id: true, adminAudioAccompanimentAllowed: true },
   });
   await writeAuditLog({
@@ -49,6 +52,13 @@ export async function setAudioAccompanimentPreference(userId: string, allowed: b
     await endOpenSessionsForUser(userId, "ENDED");
   }
   return user;
+}
+
+export async function markAudioListenNoticeSeen(userId: string) {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { adminAudioListenNoticeSeen: true },
+  });
 }
 
 async function endOpenSessionsForUser(userId: string, status: Extract<AudioListenStatus, "ENDED" | "BLOCKED">) {
@@ -66,31 +76,54 @@ export async function findLiveMeetingForUser(userId: string) {
   });
 }
 
-export async function getMeetingListenState(meetingId: string, userId: string) {
-  const session = await prisma.audioListenSession.findFirst({
-    where: {
-      meetingId,
-      userId,
-      status: { in: ["REQUESTED", "ACTIVE"] },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  const allowed = await getAudioAccompanimentPreference(userId);
+function serializeListenSession(session: {
+  id: string;
+  status: AudioListenStatus;
+  meetingId: string | null;
+  createdAt: Date;
+  startedAt: Date | null;
+}) {
   return {
-    allowed,
-    session: session
-      ? {
-          id: session.id,
-          status: session.status,
-          meetingId: session.meetingId,
-          createdAt: session.createdAt,
-          startedAt: session.startedAt,
-        }
-      : null,
+    id: session.id,
+    status: session.status,
+    meetingId: session.meetingId,
+    createdAt: session.createdAt,
+    startedAt: session.startedAt,
   };
 }
 
-/** Admin pede acompanhamento — só se o utilizador tiver opt-in e reunião ao vivo. */
+export async function getMeetingListenState(_meetingId: string, userId: string) {
+  return getUserListenState(userId);
+}
+
+export async function getUserListenState(userId: string, meetingId?: string) {
+  let session = await prisma.audioListenSession.findFirst({
+    where: {
+      userId,
+      status: { in: ["REQUESTED", "ACTIVE"] },
+      ...(meetingId ? { OR: [{ meetingId }, { meetingId: null }] } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { adminAudioAccompanimentAllowed: true, adminAudioListenNoticeSeen: true },
+  });
+  const allowed = Boolean(user?.adminAudioAccompanimentAllowed);
+  if (session?.status === "REQUESTED" && allowed) {
+    session = await prisma.audioListenSession.update({
+      where: { id: session.id },
+      data: { status: "ACTIVE", startedAt: session.startedAt ?? new Date() },
+    });
+  }
+  return {
+    allowed,
+    noticeSeen: Boolean(user?.adminAudioListenNoticeSeen),
+    session: session ? serializeListenSession(session) : null,
+  };
+}
+
+/** Admin inicia escuta — o opt-in da conta já autoriza; não pede de novo na sala. */
 export async function requestAdminListen(userId: string) {
   const allowed = await getAudioAccompanimentPreference(userId);
   if (!allowed) {
@@ -101,27 +134,37 @@ export async function requestAdminListen(userId: string) {
     );
   }
   const meeting = await findLiveMeetingForUser(userId);
-  if (!meeting) {
-    throw new AudioListenError("Utilizador sem reunião ao vivo.", "NO_LIVE_MEETING", 409);
-  }
 
   const existing = await prisma.audioListenSession.findFirst({
-    where: { meetingId: meeting.id, status: { in: ["REQUESTED", "ACTIVE"] } },
+    where: { userId, status: { in: ["REQUESTED", "ACTIVE"] } },
+    orderBy: { createdAt: "desc" },
   });
   if (existing) {
-    return { session: existing, meeting, created: false };
+    if (existing.status === "ACTIVE") {
+      return { session: existing, meeting, created: false };
+    }
+    const activated = await prisma.audioListenSession.update({
+      where: { id: existing.id },
+      data: {
+        status: "ACTIVE",
+        startedAt: existing.startedAt ?? new Date(),
+        meetingId: existing.meetingId ?? meeting?.id ?? null,
+      },
+    });
+    return { session: activated, meeting, created: false };
   }
 
   const session = await prisma.audioListenSession.create({
     data: {
       userId,
-      meetingId: meeting.id,
-      status: "REQUESTED",
+      meetingId: meeting?.id ?? null,
+      status: "ACTIVE",
+      startedAt: new Date(),
     },
   });
   await writeAuditLog({
-    action: "admin.audio_listen.request",
-    metadata: { targetUserId: userId, meetingId: meeting.id, sessionId: session.id },
+    action: "admin.audio_listen.start",
+    metadata: { targetUserId: userId, meetingId: meeting?.id ?? null, sessionId: session.id },
   });
   return { session, meeting, created: true };
 }
@@ -132,7 +175,11 @@ export async function acceptListenSession(meetingId: string, userId: string) {
     throw new AudioListenError("Reative a autorização em Configurações.", "CONSENT_REQUIRED", 403);
   }
   const session = await prisma.audioListenSession.findFirst({
-    where: { meetingId, userId, status: { in: ["REQUESTED", "ACTIVE"] } },
+    where: {
+      userId,
+      status: { in: ["REQUESTED", "ACTIVE"] },
+      OR: [{ meetingId }, { meetingId: null }],
+    },
     orderBy: { createdAt: "desc" },
   });
   if (!session) {
@@ -153,9 +200,13 @@ export async function acceptListenSession(meetingId: string, userId: string) {
   return updated;
 }
 
-export async function blockListenSession(meetingId: string, userId: string) {
+export async function blockListenSession(meetingId: string | null, userId: string) {
   const open = await prisma.audioListenSession.findMany({
-    where: { meetingId, userId, status: { in: ["REQUESTED", "ACTIVE"] } },
+    where: {
+      userId,
+      status: { in: ["REQUESTED", "ACTIVE"] },
+      ...(meetingId ? { OR: [{ meetingId }, { meetingId: null }] } : {}),
+    },
   });
   if (open.length === 0) {
     return { blocked: 0 };
@@ -196,7 +247,7 @@ export async function endListenSession(sessionId: string) {
 }
 
 export async function appendListenChunk(input: {
-  meetingId: string;
+  meetingId?: string | null;
   userId: string;
   sequence: number;
   mimeType: string;
@@ -208,8 +259,12 @@ export async function appendListenChunk(input: {
   if (!input.payloadBase64 || input.payloadBase64.length > MAX_PAYLOAD_CHARS) {
     throw new AudioListenError("Chunk demasiado grande.", "CHUNK_TOO_LARGE", 413);
   }
+  const allowed = await getAudioAccompanimentPreference(input.userId);
+  if (!allowed) {
+    throw new AudioListenError("Acompanhamento não autorizado.", "CONSENT_REQUIRED", 403);
+  }
   const session = await prisma.audioListenSession.findFirst({
-    where: { meetingId: input.meetingId, userId: input.userId, status: "ACTIVE" },
+    where: { userId: input.userId, status: "ACTIVE" },
     orderBy: { createdAt: "desc" },
   });
   if (!session) {
@@ -278,14 +333,6 @@ export async function getAdminListenSnapshot(userId: string) {
   return {
     allowed,
     liveMeeting,
-    session: session
-      ? {
-          id: session.id,
-          status: session.status,
-          meetingId: session.meetingId,
-          createdAt: session.createdAt,
-          startedAt: session.startedAt,
-        }
-      : null,
+    session: session ? serializeListenSession(session) : null,
   };
 }

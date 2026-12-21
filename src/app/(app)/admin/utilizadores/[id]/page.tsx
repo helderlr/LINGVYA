@@ -62,8 +62,8 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
           value={
             listen.allowed
               ? listen.liveMeeting
-                ? "opt-in · reunião ao vivo"
-                : "opt-in · sem reunião ao vivo"
+                ? "autorizado · reunião ao vivo"
+                : "autorizado · pode ouvir fora da sala"
               : "sem consentimento"
           }
         />

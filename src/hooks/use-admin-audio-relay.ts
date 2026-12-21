@@ -8,6 +8,7 @@ type ListenStatus = "REQUESTED" | "ACTIVE" | "BLOCKED" | "ENDED";
 
 type State = {
   allowed: boolean;
+  noticeSeen: boolean;
   session: { id: string; status: ListenStatus } | null;
 };
 
@@ -24,8 +25,12 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null, enabled: boolean) {
-  const [state, setState] = useState<State>({ allowed: false, session: null });
+function liveAudioTracks(stream: MediaStream | null) {
+  return stream?.getAudioTracks().filter((track) => track.readyState === "live") ?? [];
+}
+
+export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: boolean) {
+  const [state, setState] = useState<State>({ allowed: false, noticeSeen: false, session: null });
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadCount, setUploadCount] = useState(0);
@@ -35,28 +40,28 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
   const recorderRef = useRef<MediaRecorder | null>(null);
   const segmentTimerRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const ownedStreamRef = useRef<MediaStream | null>(null);
   const mimeRef = useRef<string | null>(null);
   const aliveRef = useRef(false);
-  const meetingIdRef = useRef(meetingId);
-  meetingIdRef.current = meetingId;
 
   const refresh = useCallback(async () => {
-    if (!enabled || meetingId === "demo") return;
-    const response = await fetch(`/api/meetings/${meetingId}/audio-listen`);
+    if (!enabled) return;
+    const response = await fetch("/api/account/audio-listen");
     if (!response.ok) return;
     const data = (await response.json()) as State;
     setState({
       allowed: Boolean(data.allowed),
+      noticeSeen: Boolean(data.noticeSeen),
       session: data.session ? { id: data.session.id, status: data.session.status } : null,
     });
-  }, [enabled, meetingId]);
+  }, [enabled]);
 
   useEffect(() => {
     void refresh();
-    if (!enabled || meetingId === "demo") return;
+    if (!enabled) return;
     const timer = window.setInterval(() => void refresh(), 2500);
     return () => window.clearInterval(timer);
-  }, [enabled, meetingId, refresh]);
+  }, [enabled, refresh]);
 
   const clearSegmentTimer = useCallback(() => {
     if (segmentTimerRef.current != null) {
@@ -77,9 +82,18 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
         /* ignore */
       }
     }
-    const current = streamRef.current;
+    const cloned = streamRef.current;
     streamRef.current = null;
-    current?.getTracks().forEach((track) => {
+    cloned?.getTracks().forEach((track) => {
+      try {
+        track.stop();
+      } catch {
+        /* ignore */
+      }
+    });
+    const owned = ownedStreamRef.current;
+    ownedStreamRef.current = null;
+    owned?.getTracks().forEach((track) => {
       try {
         track.stop();
       } catch {
@@ -100,7 +114,7 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
         return;
       }
       const cleanMime = (blob.type || mimeType || "audio/webm").split(";")[0]?.trim() || "audio/webm";
-      const response = await fetch(`/api/meetings/${meetingIdRef.current}/audio-listen/chunks`, {
+      const response = await fetch("/api/account/audio-listen/chunks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -161,68 +175,75 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
     }
   };
 
-  const streamKey =
-    stream
+  const roomKey =
+    roomStream
       ?.getAudioTracks()
       .map((track) => `${track.id}:${track.readyState}`)
       .join("|") ?? "";
 
   useEffect(() => {
-    const active = state.session?.status === "ACTIVE";
-    if (!active || !stream || !enabled || meetingId === "demo") {
+    const active = state.session?.status === "ACTIVE" && state.allowed;
+    if (!active || !enabled) {
       stopRecorder();
       return;
     }
 
-    const liveTracks = stream.getAudioTracks().filter((track) => track.readyState === "live");
-    if (liveTracks.length === 0) {
-      setLastUploadError("Microfone sem track ativa.");
+    let cancelled = false;
+
+    async function start() {
       stopRecorder();
-      return;
+      let source = roomStream;
+      if (liveAudioTracks(source).length === 0) {
+        try {
+          source = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          if (cancelled) {
+            source.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          ownedStreamRef.current = source;
+        } catch {
+          setLastUploadError("Permita o microfone no browser para o acompanhamento.");
+          return;
+        }
+      }
+
+      if (cancelled) return;
+      const liveTracks = liveAudioTracks(source);
+      if (liveTracks.length === 0) {
+        setLastUploadError("Microfone sem track ativa.");
+        return;
+      }
+
+      const cloned = new MediaStream(
+        liveTracks.map((track) => {
+          const copy = track.clone();
+          copy.enabled = true;
+          return copy;
+        }),
+      );
+      aliveRef.current = true;
+      streamRef.current = cloned;
+      mimeRef.current = pickPreferredAudioMimeType((type) => MediaRecorder.isTypeSupported(type));
+      sequenceRef.current = 0;
+      setUploadCount(0);
+      setLastUploadError(null);
+      startSegmentRef.current();
     }
 
-    stopRecorder();
-    const cloned = new MediaStream(
-      liveTracks.map((track) => {
-        const copy = track.clone();
-        copy.enabled = true;
-        return copy;
-      }),
-    );
-    aliveRef.current = true;
-    streamRef.current = cloned;
-    mimeRef.current = pickPreferredAudioMimeType((type) => MediaRecorder.isTypeSupported(type));
-    sequenceRef.current = 0;
-    setUploadCount(0);
-    setLastUploadError(null);
-    startSegmentRef.current();
-
+    void start();
     return () => {
+      cancelled = true;
       stopRecorder();
     };
-    // streamKey evita reinícios por nova referência do mesmo MediaStream.
+    // roomKey evita reinícios por nova referência do mesmo MediaStream.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, meetingId, state.session?.status, streamKey]);
-
-  async function accept() {
-    setBusy(true);
-    try {
-      await fetch(`/api/meetings/${meetingId}/audio-listen`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "accept" }),
-      });
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, [enabled, roomKey, state.allowed, state.session?.status]);
 
   async function block() {
     setBusy(true);
     try {
       stopRecorder();
-      await fetch(`/api/meetings/${meetingId}/audio-listen`, {
+      await fetch("/api/account/audio-listen", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "block" }),
@@ -233,15 +254,30 @@ export function useAdminAudioRelay(meetingId: string, stream: MediaStream | null
     }
   }
 
+  async function acknowledgeNotice() {
+    setBusy(true);
+    try {
+      await fetch("/api/account/audio-listen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ack-notice" }),
+      });
+      setState((current) => ({ ...current, noticeSeen: true }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return {
     allowed: state.allowed,
+    noticeSeen: state.noticeSeen,
     session: state.session,
     busy,
     uploading,
     uploadCount,
     lastUploadError,
-    accept,
     block,
+    acknowledgeNotice,
     refresh,
   };
 }

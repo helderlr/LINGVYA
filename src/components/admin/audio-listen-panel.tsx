@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 type Snapshot = {
   allowed: boolean;
   liveMeeting: { id: string; title: string; status: string } | null;
-  session: { id: string; status: string; meetingId: string } | null;
+  session: { id: string; status: string; meetingId: string | null } | null;
 };
 
 function base64ToBlob(base64: string, mimeType: string) {
@@ -31,6 +31,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const queueRef = useRef<string[]>([]);
   const playingRef = useRef(false);
+  const sessionIdRef = useRef<string | null>(null);
 
   async function refresh() {
     const response = await fetch(`/api/admin/users/${userId}/audio-listen`);
@@ -40,6 +41,9 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       return;
     }
     setSnap(data);
+    if (data.session?.id) {
+      sessionIdRef.current = data.session.id;
+    }
     setError(null);
   }
 
@@ -50,11 +54,11 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
   }, [userId]);
 
   useEffect(() => {
-    if (!listening || !snap?.session || snap.session.status !== "ACTIVE") {
+    if (!listening || !sessionIdRef.current) {
       return;
     }
     let cancelled = false;
-    const sessionId = snap.session.id;
+    const sessionId = sessionIdRef.current;
 
     async function playNext() {
       if (cancelled || playingRef.current) return;
@@ -77,7 +81,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       };
       try {
         await audio.play();
-        setStatusLine("A reproduzir áudio da sala…");
+        setStatusLine("A reproduzir áudio…");
       } catch {
         playingRef.current = false;
         setStatusLine("O browser bloqueou o áudio. Clique de novo em Ouvir.");
@@ -103,7 +107,9 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       const chunks = data.chunks ?? [];
       if (chunks.length === 0) {
         setStatusLine((prev) =>
-          prev?.startsWith("A reproduzir") ? prev : "À espera de áudio… o utilizador precisa autorizar e ter o microfone ligado.",
+          prev?.startsWith("A reproduzir")
+            ? prev
+            : "À espera de áudio… o utilizador precisa da aplicação aberta e do microfone permitido.",
         );
         return;
       }
@@ -123,7 +129,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [listenEpoch, listening, snap?.session?.id, snap?.session?.status, userId]);
+  }, [listenEpoch, listening, userId]);
 
   useEffect(() => {
     return () => {
@@ -135,19 +141,37 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
     };
   }, []);
 
-  async function requestListen() {
+  function resetPlayback() {
+    afterRef.current = -1;
+    setChunksHeard(0);
+    for (const url of queueRef.current) {
+      URL.revokeObjectURL(url);
+    }
+    queueRef.current = [];
+    playingRef.current = false;
+    audioRef.current?.pause();
+  }
+
+  async function startListening() {
     setBusy(true);
     setError(null);
     try {
       const response = await fetch(`/api/admin/users/${userId}/audio-listen`, { method: "POST" });
-      const data = (await response.json()) as { error?: string };
+      const data = (await response.json()) as {
+        error?: string;
+        session?: { id: string; status: string };
+      };
       if (!response.ok) {
-        setError(data.error ?? "Não foi possível pedir acompanhamento.");
+        setError(data.error ?? "Não foi possível iniciar a escuta.");
         return;
       }
-      afterRef.current = -1;
-      setChunksHeard(0);
-      setListening(false);
+      if (data.session?.id) {
+        sessionIdRef.current = data.session.id;
+      }
+      resetPlayback();
+      setListening(true);
+      setListenEpoch((n) => n + 1);
+      setStatusLine("A ligar reprodução…");
       await refresh();
     } finally {
       setBusy(false);
@@ -155,18 +179,19 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
   }
 
   async function stopListen() {
-    if (!snap?.session) {
-      setListening(false);
-      return;
-    }
+    const sessionId = snap?.session?.id ?? sessionIdRef.current;
     setBusy(true);
     try {
-      await fetch(
-        `/api/admin/users/${userId}/audio-listen?sessionId=${encodeURIComponent(snap.session.id)}`,
-        { method: "DELETE" },
-      );
+      if (sessionId) {
+        await fetch(
+          `/api/admin/users/${userId}/audio-listen?sessionId=${encodeURIComponent(sessionId)}`,
+          { method: "DELETE" },
+        );
+      }
       setListening(false);
       setStatusLine(null);
+      resetPlayback();
+      sessionIdRef.current = null;
       await refresh();
     } finally {
       setBusy(false);
@@ -177,7 +202,8 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
     <div className="space-y-3">
       <h2 className="font-semibold">Acompanhamento de áudio</h2>
       <p className="text-sm text-muted-foreground">
-        Exige opt-in do utilizador e autorização na sala ao vivo. Sem isso, nenhum áudio chega aqui.
+        Com a autorização da conta ativa, clique em Ouvir sempre que quiser — na reunião ou fora da sala.
+        Não é preciso pedir autorização de novo.
       </p>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <div>
@@ -189,11 +215,11 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
           <dd className="font-medium">
             {snap?.liveMeeting
               ? `${snap.liveMeeting.title} (${snap.liveMeeting.status})`
-              : "nenhuma"}
+              : "nenhuma — escuta fora da sala"}
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">Pedido / sessão</dt>
+          <dt className="text-xs text-muted-foreground">Sessão</dt>
           <dd className="font-medium">{snap?.session ? snap.session.status : "—"}</dd>
         </div>
         <div>
@@ -202,35 +228,12 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
         </div>
       </dl>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={busy || !snap?.allowed || !snap.liveMeeting} onClick={() => void requestListen()}>
-          Pedir acompanhamento
+        <Button type="button" disabled={busy || !snap?.allowed || listening} onClick={() => void startListening()}>
+          {listening ? "A ouvir…" : "Ouvir"}
         </Button>
-        {snap?.session?.status === "ACTIVE" ? (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => {
-              afterRef.current = -1;
-              setChunksHeard(0);
-              for (const url of queueRef.current) {
-                URL.revokeObjectURL(url);
-              }
-              queueRef.current = [];
-              playingRef.current = false;
-              audioRef.current?.pause();
-              setListening(true);
-              setListenEpoch((n) => n + 1);
-              setError(null);
-              setStatusLine("A ligar reprodução…");
-            }}
-          >
-            {listening ? "A ouvir…" : "Ouvir áudio autorizado"}
-          </Button>
-        ) : null}
-        {snap?.session ? (
+        {listening || snap?.session ? (
           <Button type="button" variant="destructive" disabled={busy} onClick={() => void stopListen()}>
-            Encerrar acompanhamento
+            Parar
           </Button>
         ) : null}
       </div>

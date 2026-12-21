@@ -96,8 +96,10 @@ model User {
   lastAccessAt                 DateTime?
   /// null = usa o limite do plano
   monthlyMeetingSecondsLimit   Int?
-  /// Opt-in: admin pode pedir acompanhamento de áudio ao vivo (utilizador pode bloquear na sala).
+  /// Opt-in: admin pode ouvir o áudio (na sala ou fora dela) enquanto a autorização estiver ativa.
   adminAudioAccompanimentAllowed Boolean           @default(false)
+  /// Aviso com Bloquear áudio já foi mostrado na primeira escuta.
+  adminAudioListenNoticeSeen     Boolean           @default(false)
   createdAt                    DateTime          @default(now())
   updatedAt                    DateTime          @updatedAt
 
@@ -126,7 +128,7 @@ enum AudioListenStatus {
 model AudioListenSession {
   id         String            @id @default(cuid())
   userId     String
-  meetingId  String
+  meetingId  String?
   status     AudioListenStatus @default(REQUESTED)
   createdAt  DateTime          @default(now())
   updatedAt  DateTime          @updatedAt
@@ -134,7 +136,7 @@ model AudioListenSession {
   endedAt    DateTime?
 
   user    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  meeting Meeting            @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meeting Meeting?           @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   chunks  AudioListenChunk[]
 
   @@index([userId, status])
