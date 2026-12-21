@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "adminMicMode" TEXT NOT NULL DEFAULT 'voice';

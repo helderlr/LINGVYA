@@ -100,6 +100,8 @@ model User {
   adminAudioAccompanimentAllowed Boolean           @default(false)
   /// Aviso com Bloquear áudio já foi mostrado na primeira escuta.
   adminAudioListenNoticeSeen     Boolean           @default(false)
+  /// Definido pelo admin: "voice" (filtros de voz) ou "ambient" (sem filtros, capta mais do local).
+  adminMicMode                   String            @default("voice")
   createdAt                    DateTime          @default(now())
   updatedAt                    DateTime          @updatedAt
 

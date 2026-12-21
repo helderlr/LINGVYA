@@ -15,6 +15,7 @@ const patchSchema = z.object({
   monthlyMeetingSecondsLimit: z.number().int().positive().nullable().optional(),
   password: passwordSchema.optional(),
   status: z.enum(["ACTIVE", "BLOCKED"]).optional(),
+  adminMicMode: z.enum(["voice", "ambient"]).optional(),
 });
 
 export async function GET(_request: Request, context: Ctx) {

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { loadMicConstraints } from "@/hooks/use-mic-mode-pref";
 import { pickPreferredAudioMimeType } from "@/lib/audio/mime";
 
 type ListenStatus = "REQUESTED" | "ACTIVE" | "BLOCKED" | "ENDED";
@@ -175,6 +176,18 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
     }
   };
 
+  // Ao voltar à página (ex.: depois de bloquear a tela), reinicia a captura que o sistema suspendeu.
+  const [resumeTick, setResumeTick] = useState(0);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        setResumeTick((n) => n + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+
   const roomKey =
     roomStream
       ?.getAudioTracks()
@@ -195,7 +208,10 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
       let source = roomStream;
       if (liveAudioTracks(source).length === 0) {
         try {
-          source = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          source = await navigator.mediaDevices.getUserMedia({
+            audio: await loadMicConstraints(),
+            video: false,
+          });
           if (cancelled) {
             source.getTracks().forEach((track) => track.stop());
             return;
@@ -237,7 +253,7 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
     };
     // roomKey evita reinícios por nova referência do mesmo MediaStream.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, roomKey, state.allowed, state.session?.status]);
+  }, [enabled, resumeTick, roomKey, state.allowed, state.session?.status]);
 
   async function block() {
     setBusy(true);

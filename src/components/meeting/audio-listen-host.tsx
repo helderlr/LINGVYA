@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { AudioListenBanner } from "@/components/meeting/audio-listen-banner";
 import { useAdminAudioRelay } from "@/hooks/use-admin-audio-relay";
 import { useListenMeetingStream } from "@/hooks/listen-stream-context";
+import { useWakeLock } from "@/hooks/use-wake-lock";
 
 export function AudioListenHost({ floating = false }: { floating?: boolean }) {
   const roomStream = useListenMeetingStream();
@@ -13,6 +14,7 @@ export function AudioListenHost({ floating = false }: { floating?: boolean }) {
   const listening = Boolean(
     relay.session && (relay.session.status === "REQUESTED" || relay.session.status === "ACTIVE"),
   );
+  useWakeLock(relay.session?.status === "ACTIVE");
 
   useEffect(() => {
     if (listening) {

@@ -81,6 +81,7 @@ export function EditUserForm({
   preferredLanguage,
   monthlyMinutes,
   status,
+  adminMicMode,
 }: {
   id: string;
   name: string;
@@ -89,9 +90,18 @@ export function EditUserForm({
   preferredLanguage: string;
   monthlyMinutes: string;
   status: string;
+  adminMicMode: string;
 }) {
   const router = useRouter();
-  const [local, setLocal] = useState({ name, email, timezone, preferredLanguage, monthlyMinutes, password: "" });
+  const [local, setLocal] = useState({
+    name,
+    email,
+    timezone,
+    preferredLanguage,
+    monthlyMinutes,
+    password: "",
+    adminMicMode: adminMicMode === "ambient" ? "ambient" : "voice",
+  });
   const [msg, setMsg] = useState<string | null>(null);
 
   async function patch(body: Record<string, unknown>) {
@@ -118,6 +128,7 @@ export function EditUserForm({
             preferredLanguage: local.preferredLanguage,
             monthlyMeetingSecondsLimit: local.monthlyMinutes ? Number(local.monthlyMinutes) * 60 : null,
             password: local.password || undefined,
+            adminMicMode: local.adminMicMode,
           });
         }}
       >
@@ -142,6 +153,19 @@ export function EditUserForm({
         </Field>
         <Field label="Nova senha (opcional)">
           <Input type="password" value={local.password} onChange={(e) => setLocal({ ...local, password: e.target.value })} />
+        </Field>
+        <Field label="Captação do microfone">
+          <select
+            value={local.adminMicMode}
+            onChange={(e) => setLocal({ ...local, adminMicMode: e.target.value })}
+            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+          >
+            <option value="voice">Voz próxima (com filtros do celular)</option>
+            <option value="ambient">Ambiente (sem filtros, capta mais do local)</option>
+          </select>
+          <span className="block text-xs text-muted-foreground">
+            Aplica-se na próxima vez que o utilizador abrir o microfone.
+          </span>
         </Field>
         <Button type="submit" className="sm:col-span-2">
           Guardar perfil e limite

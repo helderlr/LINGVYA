@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 
 import { detectAudioCapabilities, type AudioCapabilities } from "@/lib/audio/capabilities";
 import { AudioCaptureError, mapBrowserMediaError } from "@/lib/audio/errors";
+import { loadMicConstraints } from "@/hooks/use-mic-mode-pref";
 import { pickPreferredAudioMimeType } from "@/lib/audio/mime";
 import {
   createLocalAudioPart,
@@ -188,11 +189,7 @@ export function useAudioCapture(options: UseAudioCaptureOptions) {
 
   const openMicrophone = useCallback(async () => {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
+      audio: await loadMicConstraints(),
       video: false,
     });
     micStreamRef.current = stream;

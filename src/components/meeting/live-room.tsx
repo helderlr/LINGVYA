@@ -13,6 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useRegisterListenStream } from "@/hooks/listen-stream-context";
+import { useWakeLock } from "@/hooks/use-wake-lock";
+import { useSpeechPlayback } from "@/hooks/use-speech-playback";
+import { useSpeechPrefs } from "@/hooks/use-speech-prefs";
 import { useTranslationVoicePref } from "@/hooks/use-translation-voice-pref";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
@@ -58,6 +61,13 @@ export function LiveRoom({
   partDurationMs?: number;
 }) {
   const { playTranslationAudio, setPlayTranslationAudio } = useTranslationVoicePref();
+  const speechPrefs = useSpeechPrefs();
+  const tts = useSpeechPlayback();
+  const setTtsEnabled = tts.setEnabled;
+  const setTtsRate = tts.setRate;
+  const setTtsVoice = tts.setVoicePref;
+  const speak = tts.speak;
+  const stopTts = tts.stop;
   const capture = useAudioCapture({
     source: audioSource,
     recordingEnabled,
@@ -78,6 +88,7 @@ export function LiveRoom({
     enabled: recordingEnabled && meetingId !== "demo",
   });
   useRegisterListenStream(meetingId !== "demo" ? capture.activeStream : null);
+  useWakeLock(capture.phase === "recording" || capture.phase === "paused");
   const enqueueLocalPart = uploads.enqueueLocalPart;
   const resumePending = uploads.resumePending;
   const roomState = roomStateFromCapture(capture.phase, capture.error?.recoverable);
@@ -148,6 +159,27 @@ export function LiveRoom({
     endRef.current?.scrollIntoView({ block: "end" });
   }, [realtime.segments.length, realtime.partial.source, realtime.partial.translation, ui.scrollLocked]);
 
+  useEffect(() => {
+    setTtsEnabled(speechPrefs.realtimeSpeech);
+    setTtsRate(speechPrefs.speakingRate);
+    setTtsVoice(speechPrefs.voicePref);
+  }, [
+    speechPrefs.realtimeSpeech,
+    speechPrefs.speakingRate,
+    speechPrefs.voicePref,
+    setTtsEnabled,
+    setTtsRate,
+    setTtsVoice,
+  ]);
+
+  const latestSpoken = realtime.partial.translation || realtime.segments.at(-1)?.translatedText || "";
+  const latestLang = realtime.segments.at(-1)?.targetLanguage ?? languageB;
+  useEffect(() => {
+    if (speechPrefs.realtimeSpeech && latestSpoken.length > 8) {
+      speak(latestSpoken, latestLang);
+    }
+  }, [latestSpoken, latestLang, speechPrefs.realtimeSpeech, speak]);
+
   async function startCapture() {
     setBusy(true);
     try {
@@ -165,6 +197,7 @@ export function LiveRoom({
   async function stopCapture() {
     setBusy(true);
     try {
+      stopTts();
       await realtime.disconnect();
       await capture.stop();
     } finally {

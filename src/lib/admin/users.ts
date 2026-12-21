@@ -153,10 +153,12 @@ export async function updateAdminUser(
     preferredLanguage?: string;
     monthlyMeetingSecondsLimit?: number | null;
     password?: string;
+    adminMicMode?: "voice" | "ambient";
     actorId?: string | null;
   },
 ) {
   const data: Prisma.UserUpdateInput = {};
+  if (input.adminMicMode) data.adminMicMode = input.adminMicMode;
   if (input.name) data.name = input.name;
   if (input.email) data.email = input.email.toLowerCase().trim();
   if (input.timezone) data.timezone = input.timezone;

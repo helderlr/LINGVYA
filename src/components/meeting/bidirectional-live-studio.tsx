@@ -11,6 +11,8 @@ import {
 import { LanguagePickerSheet } from "@/components/meeting/language-picker-sheet";
 import { conversationLanguage } from "@/lib/ai/conversation-languages";
 import { useRegisterListenStream } from "@/hooks/listen-stream-context";
+import { useWakeLock } from "@/hooks/use-wake-lock";
+import { useSpeechPrefs } from "@/hooks/use-speech-prefs";
 import { useTranslationVoicePref } from "@/hooks/use-translation-voice-pref";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
@@ -70,6 +72,7 @@ export function BidirectionalLiveStudio({
   const [busy, setBusy] = useState(false);
   const [permissionHint, setPermissionHint] = useState(false);
   const { playTranslationAudio, setPlayTranslationAudio } = useTranslationVoicePref();
+  const speechPrefs = useSpeechPrefs();
   const tts = useSpeechPlayback();
   const capture = useAudioCapture({
     source: settings.audioSource,
@@ -91,6 +94,7 @@ export function BidirectionalLiveStudio({
     enabled: recordingEnabled && meetingId !== "demo",
   });
   useRegisterListenStream(meetingId !== "demo" ? capture.activeStream : null);
+  useWakeLock(capture.phase === "recording" || capture.phase === "paused");
   const enqueueLocalPart = uploads.enqueueLocalPart;
   const resumePending = uploads.resumePending;
   const roomState = roomStateFromCapture(capture.phase, capture.error?.recoverable);
@@ -104,10 +108,17 @@ export function BidirectionalLiveStudio({
   const setTtsRate = tts.setRate;
   const setTtsVoice = tts.setVoicePref;
   useEffect(() => {
-    setTtsEnabled(settings.realtimeSpeech);
-    setTtsRate(settings.speakingRate);
-    setTtsVoice(settings.voicePref);
-  }, [settings.realtimeSpeech, settings.speakingRate, settings.voicePref, setTtsEnabled, setTtsRate, setTtsVoice]);
+    setTtsEnabled(speechPrefs.realtimeSpeech);
+    setTtsRate(speechPrefs.speakingRate);
+    setTtsVoice(speechPrefs.voicePref);
+  }, [
+    speechPrefs.realtimeSpeech,
+    speechPrefs.speakingRate,
+    speechPrefs.voicePref,
+    setTtsEnabled,
+    setTtsRate,
+    setTtsVoice,
+  ]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -169,10 +180,10 @@ export function BidirectionalLiveStudio({
   const latestLang = realtime.segments.at(-1)?.targetLanguage ?? languageB;
   const speak = tts.speak;
   useEffect(() => {
-    if (settings.realtimeSpeech && latestSpoken.length > 8) {
+    if (speechPrefs.realtimeSpeech && latestSpoken.length > 8) {
       speak(latestSpoken, latestLang);
     }
-  }, [latestSpoken, latestLang, settings.realtimeSpeech, speak]);
+  }, [latestSpoken, latestLang, speechPrefs.realtimeSpeech, speak]);
 
   async function startCapture() {
     setPermissionHint(true);
@@ -436,12 +447,29 @@ export function BidirectionalLiveStudio({
       />
       <ConversationSettingsSheet
         open={settingsOpen}
-        value={{ ...settings, playTranslationAudio }}
+        value={{
+          ...settings,
+          playTranslationAudio,
+          realtimeSpeech: speechPrefs.realtimeSpeech,
+          speakingRate: speechPrefs.speakingRate,
+          voicePref: speechPrefs.voicePref,
+        }}
         ttsSupported={tts.supported}
         onChange={(next) => {
           setSettings(next);
           if (next.playTranslationAudio !== playTranslationAudio) {
             setPlayTranslationAudio(next.playTranslationAudio);
+          }
+          if (
+            next.realtimeSpeech !== speechPrefs.realtimeSpeech ||
+            next.speakingRate !== speechPrefs.speakingRate ||
+            next.voicePref !== speechPrefs.voicePref
+          ) {
+            speechPrefs.update({
+              realtimeSpeech: next.realtimeSpeech,
+              speakingRate: next.speakingRate,
+              voicePref: next.voicePref,
+            });
           }
         }}
         onClose={() => setSettingsOpen(false)}
