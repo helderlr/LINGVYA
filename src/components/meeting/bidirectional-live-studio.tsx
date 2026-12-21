@@ -12,8 +12,7 @@ import { LanguagePickerSheet } from "@/components/meeting/language-picker-sheet"
 import { conversationLanguage } from "@/lib/ai/conversation-languages";
 import { useRegisterListenStream } from "@/hooks/listen-stream-context";
 import { useWakeLock } from "@/hooks/use-wake-lock";
-import { useSpeechPrefs } from "@/hooks/use-speech-prefs";
-import { useTranslationVoicePref } from "@/hooks/use-translation-voice-pref";
+import { useRoomSettings } from "@/hooks/use-room-settings";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
 import { roomStateFromCapture, useLiveRoomUi } from "@/hooks/use-live-room-ui";
@@ -71,8 +70,14 @@ export function BidirectionalLiveStudio({
   });
   const [busy, setBusy] = useState(false);
   const [permissionHint, setPermissionHint] = useState(false);
-  const { playTranslationAudio, setPlayTranslationAudio } = useTranslationVoicePref();
-  const speechPrefs = useSpeechPrefs();
+  // Vozes e microfone: definidos pelo admin para este utilizador.
+  const roomSettings = useRoomSettings();
+  const playTranslationAudio = roomSettings.translationVoice;
+  const speechPrefs = {
+    realtimeSpeech: roomSettings.speechEnabled,
+    speakingRate: roomSettings.speechRate,
+    voicePref: roomSettings.speechVoice,
+  };
   const tts = useSpeechPlayback();
   const capture = useAudioCapture({
     source: settings.audioSource,
@@ -447,31 +452,9 @@ export function BidirectionalLiveStudio({
       />
       <ConversationSettingsSheet
         open={settingsOpen}
-        value={{
-          ...settings,
-          playTranslationAudio,
-          realtimeSpeech: speechPrefs.realtimeSpeech,
-          speakingRate: speechPrefs.speakingRate,
-          voicePref: speechPrefs.voicePref,
-        }}
+        value={settings}
         ttsSupported={tts.supported}
-        onChange={(next) => {
-          setSettings(next);
-          if (next.playTranslationAudio !== playTranslationAudio) {
-            setPlayTranslationAudio(next.playTranslationAudio);
-          }
-          if (
-            next.realtimeSpeech !== speechPrefs.realtimeSpeech ||
-            next.speakingRate !== speechPrefs.speakingRate ||
-            next.voicePref !== speechPrefs.voicePref
-          ) {
-            speechPrefs.update({
-              realtimeSpeech: next.realtimeSpeech,
-              speakingRate: next.speakingRate,
-              voicePref: next.voicePref,
-            });
-          }
-        }}
+        onChange={setSettings}
         onClose={() => setSettingsOpen(false)}
       />
     </div>

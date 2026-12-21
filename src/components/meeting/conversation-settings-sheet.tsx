@@ -83,45 +83,10 @@ export function ConversationSettingsSheet({
               </span>
               <Toggle checked={value.showSpeechButton} onChange={(checked) => set("showSpeechButton", checked)} />
             </label>
-            <label className="flex min-h-16 items-start gap-3 border-t border-white/10 px-4 py-3">
-              <span className="flex-1">
-                <span className="block">Fala em tempo real</span>
-                <span className="text-xs text-white/45">
-                  Lê a tradução em voz alta. Use fones no celular. Depende das vozes do iOS/Android.
-                </span>
-              </span>
-              <Toggle
-                checked={value.realtimeSpeech && ttsSupported}
-                onChange={(checked) => set("realtimeSpeech", checked && ttsSupported)}
-              />
-            </label>
-            <label className="flex min-h-16 items-start gap-3 border-t border-white/10 px-4 py-3">
-              <span className="flex-1">
-                <span className="block">Áudio da tradução (OpenAI)</span>
-                <span className="text-xs text-white/45">
-                  Silencia a voz automática da sessão Realtime. Não afecta legendas nem o microfone.
-                </span>
-              </span>
-              <Toggle
-                checked={value.playTranslationAudio}
-                onChange={(checked) => set("playTranslationAudio", checked)}
-              />
-            </label>
-            <div className="border-t border-white/10 px-4 py-4">
-              <div className="mb-2 flex justify-between text-sm">
-                <span>Velocidade da fala</span>
-                <span className="tabular-nums">{value.speakingRate.toFixed(1)}x</span>
-              </div>
-              <input
-                type="range"
-                min={0.7}
-                max={1.8}
-                step={0.1}
-                value={value.speakingRate}
-                onChange={(event) => set("speakingRate", Number(event.target.value))}
-                className="h-2 w-full accent-sky-400"
-              />
-            </div>
+            <p className="border-t border-white/10 px-4 py-3 text-xs leading-5 text-white/45">
+              A voz da tradução e a leitura por voz do browser{ttsSupported ? "" : " (indisponível neste browser)"} são
+              definidas pelo administrador no seu perfil.
+            </p>
           </div>
         </section>
 

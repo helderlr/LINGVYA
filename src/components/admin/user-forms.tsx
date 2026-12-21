@@ -82,6 +82,10 @@ export function EditUserForm({
   monthlyMinutes,
   status,
   adminMicMode,
+  adminTranslationVoice,
+  adminSpeechEnabled,
+  adminSpeechRate,
+  adminSpeechVoice,
 }: {
   id: string;
   name: string;
@@ -91,6 +95,10 @@ export function EditUserForm({
   monthlyMinutes: string;
   status: string;
   adminMicMode: string;
+  adminTranslationVoice: boolean;
+  adminSpeechEnabled: boolean;
+  adminSpeechRate: number;
+  adminSpeechVoice: string;
 }) {
   const router = useRouter();
   const [local, setLocal] = useState({
@@ -101,6 +109,11 @@ export function EditUserForm({
     monthlyMinutes,
     password: "",
     adminMicMode: adminMicMode === "ambient" ? "ambient" : "voice",
+    adminTranslationVoice,
+    adminSpeechEnabled,
+    adminSpeechRate: String(adminSpeechRate),
+    adminSpeechVoice:
+      adminSpeechVoice === "male" || adminSpeechVoice === "female" ? adminSpeechVoice : "auto",
   });
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -129,6 +142,10 @@ export function EditUserForm({
             monthlyMeetingSecondsLimit: local.monthlyMinutes ? Number(local.monthlyMinutes) * 60 : null,
             password: local.password || undefined,
             adminMicMode: local.adminMicMode,
+            adminTranslationVoice: local.adminTranslationVoice,
+            adminSpeechEnabled: local.adminSpeechEnabled,
+            adminSpeechRate: Math.min(1.8, Math.max(0.7, Number(local.adminSpeechRate) || 1)),
+            adminSpeechVoice: local.adminSpeechVoice,
           });
         }}
       >
@@ -166,6 +183,50 @@ export function EditUserForm({
           <span className="block text-xs text-muted-foreground">
             Aplica-se na próxima vez que o utilizador abrir o microfone.
           </span>
+        </Field>
+        <Field label="Voz da tradução (OpenAI)">
+          <select
+            value={local.adminTranslationVoice ? "on" : "off"}
+            onChange={(e) => setLocal({ ...local, adminTranslationVoice: e.target.value === "on" })}
+            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+          >
+            <option value="on">Ligada (ouve a voz traduzida)</option>
+            <option value="off">Desligada (só legendas)</option>
+          </select>
+          <span className="block text-xs text-muted-foreground">
+            Vale nas salas de idiomas fixos e bidirecional.
+          </span>
+        </Field>
+        <Field label="Leitura por voz do browser (Fala em tempo real)">
+          <select
+            value={local.adminSpeechEnabled ? "on" : "off"}
+            onChange={(e) => setLocal({ ...local, adminSpeechEnabled: e.target.value === "on" })}
+            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+          >
+            <option value="off">Desligada</option>
+            <option value="on">Ligada (lê a tradução em voz alta)</option>
+          </select>
+        </Field>
+        <Field label="Velocidade da leitura (0,7 a 1,8)">
+          <Input
+            type="number"
+            min={0.7}
+            max={1.8}
+            step={0.1}
+            value={local.adminSpeechRate}
+            onChange={(e) => setLocal({ ...local, adminSpeechRate: e.target.value })}
+          />
+        </Field>
+        <Field label="Voz da leitura">
+          <select
+            value={local.adminSpeechVoice}
+            onChange={(e) => setLocal({ ...local, adminSpeechVoice: e.target.value })}
+            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+          >
+            <option value="auto">Automática</option>
+            <option value="female">Feminina</option>
+            <option value="male">Masculina</option>
+          </select>
         </Field>
         <Button type="submit" className="sm:col-span-2">
           Guardar perfil e limite

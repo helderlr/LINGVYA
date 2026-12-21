@@ -16,6 +16,10 @@ const patchSchema = z.object({
   password: passwordSchema.optional(),
   status: z.enum(["ACTIVE", "BLOCKED"]).optional(),
   adminMicMode: z.enum(["voice", "ambient"]).optional(),
+  adminTranslationVoice: z.boolean().optional(),
+  adminSpeechEnabled: z.boolean().optional(),
+  adminSpeechRate: z.number().min(0.7).max(1.8).optional(),
+  adminSpeechVoice: z.enum(["auto", "male", "female"]).optional(),
 });
 
 export async function GET(_request: Request, context: Ctx) {

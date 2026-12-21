@@ -154,11 +154,19 @@ export async function updateAdminUser(
     monthlyMeetingSecondsLimit?: number | null;
     password?: string;
     adminMicMode?: "voice" | "ambient";
+    adminTranslationVoice?: boolean;
+    adminSpeechEnabled?: boolean;
+    adminSpeechRate?: number;
+    adminSpeechVoice?: "auto" | "male" | "female";
     actorId?: string | null;
   },
 ) {
   const data: Prisma.UserUpdateInput = {};
   if (input.adminMicMode) data.adminMicMode = input.adminMicMode;
+  if (input.adminTranslationVoice !== undefined) data.adminTranslationVoice = input.adminTranslationVoice;
+  if (input.adminSpeechEnabled !== undefined) data.adminSpeechEnabled = input.adminSpeechEnabled;
+  if (input.adminSpeechRate !== undefined) data.adminSpeechRate = input.adminSpeechRate;
+  if (input.adminSpeechVoice) data.adminSpeechVoice = input.adminSpeechVoice;
   if (input.name) data.name = input.name;
   if (input.email) data.email = input.email.toLowerCase().trim();
   if (input.timezone) data.timezone = input.timezone;

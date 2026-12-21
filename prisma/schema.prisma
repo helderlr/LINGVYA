@@ -102,6 +102,13 @@ model User {
   adminAudioListenNoticeSeen     Boolean           @default(false)
   /// Definido pelo admin: "voice" (filtros de voz) ou "ambient" (sem filtros, capta mais do local).
   adminMicMode                   String            @default("voice")
+  /// Definido pelo admin: tocar a voz traduzida da OpenAI (WebRTC) nas salas.
+  adminTranslationVoice          Boolean           @default(true)
+  /// Definido pelo admin: leitura por voz do browser (TTS) da tradução.
+  adminSpeechEnabled             Boolean           @default(false)
+  adminSpeechRate                Float             @default(1)
+  /// "auto" | "male" | "female"
+  adminSpeechVoice               String            @default("auto")
   createdAt                    DateTime          @default(now())
   updatedAt                    DateTime          @updatedAt
 

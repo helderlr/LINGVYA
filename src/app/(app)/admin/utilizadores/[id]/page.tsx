@@ -82,6 +82,10 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
           monthlyMinutes={monthlyMinutes}
           status={user.status}
           adminMicMode={user.adminMicMode}
+          adminTranslationVoice={user.adminTranslationVoice}
+          adminSpeechEnabled={user.adminSpeechEnabled}
+          adminSpeechRate={user.adminSpeechRate}
+          adminSpeechVoice={user.adminSpeechVoice}
         />
       </section>
       <section className="rounded-2xl border border-border bg-card p-5">

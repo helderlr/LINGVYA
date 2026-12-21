@@ -10,13 +10,10 @@ import { TranscriptSegmentCard } from "@/components/meeting/transcript-segment";
 import { UploadQueueStatus } from "@/components/meeting/upload-queue-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { useRegisterListenStream } from "@/hooks/listen-stream-context";
 import { useWakeLock } from "@/hooks/use-wake-lock";
 import { useSpeechPlayback } from "@/hooks/use-speech-playback";
-import { useSpeechPrefs } from "@/hooks/use-speech-prefs";
-import { useTranslationVoicePref } from "@/hooks/use-translation-voice-pref";
+import { useRoomSettings } from "@/hooks/use-room-settings";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
 import { roomStateFromCapture, useLiveRoomUi } from "@/hooks/use-live-room-ui";
@@ -60,8 +57,14 @@ export function LiveRoom({
   translationEnabled: boolean;
   partDurationMs?: number;
 }) {
-  const { playTranslationAudio, setPlayTranslationAudio } = useTranslationVoicePref();
-  const speechPrefs = useSpeechPrefs();
+  // Vozes e microfone: definidos pelo admin para este utilizador.
+  const roomSettings = useRoomSettings();
+  const playTranslationAudio = roomSettings.translationVoice;
+  const speechPrefs = {
+    realtimeSpeech: roomSettings.speechEnabled,
+    speakingRate: roomSettings.speechRate,
+    voicePref: roomSettings.speechVoice,
+  };
   const tts = useSpeechPlayback();
   const setTtsEnabled = tts.setEnabled;
   const setTtsRate = tts.setRate;
@@ -260,21 +263,6 @@ export function LiveRoom({
       </header>
 
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-4">
-        {translationEnabled ? (
-          <div className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-card px-4 py-3">
-            <div>
-              <Label htmlFor="play-translation-audio">Voz da tradução (OpenAI)</Label>
-              <p className="text-xs text-muted-foreground">
-                Mesma opção de Configurações do app. Legendas e microfone continuam.
-              </p>
-            </div>
-            <Switch
-              id="play-translation-audio"
-              checked={playTranslationAudio}
-              onCheckedChange={setPlayTranslationAudio}
-            />
-          </div>
-        ) : null}
         <p
           role="status"
           className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-6 text-muted-foreground"
