@@ -12,7 +12,8 @@ type State = {
   session: { id: string; status: ListenStatus } | null;
 };
 
-const SEGMENT_MS = 2800;
+/** Pedaços curtos = menos atraso (cada pedaço é um ficheiro completo e tocável). */
+const SEGMENT_MS = 1200;
 
 async function blobToBase64(blob: Blob): Promise<string> {
   const buffer = await blob.arrayBuffer();
@@ -59,7 +60,7 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
   useEffect(() => {
     void refresh();
     if (!enabled) return;
-    const timer = window.setInterval(() => void refresh(), 2500);
+    const timer = window.setInterval(() => void refresh(), 1500);
     return () => window.clearInterval(timer);
   }, [enabled, refresh]);
 
@@ -157,17 +158,16 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
       setUploading(true);
       clearSegmentTimer();
       segmentTimerRef.current = window.setTimeout(() => {
-        const current = recorderRef.current;
-        if (!current || current.state === "inactive") {
-          startSegmentRef.current();
-          return;
+        const previous = recorderRef.current;
+        // Começa o próximo antes de parar o anterior: sem buracos no áudio.
+        startSegmentRef.current();
+        if (previous && previous.state !== "inactive") {
+          try {
+            previous.stop();
+          } catch {
+            /* ignore */
+          }
         }
-        try {
-          current.stop();
-        } catch {
-          /* ignore */
-        }
-        segmentTimerRef.current = window.setTimeout(() => startSegmentRef.current(), 100);
       }, SEGMENT_MS);
     } catch (error) {
       setLastUploadError(error instanceof Error ? error.message : "Não foi possível gravar para o admin.");

@@ -10,6 +10,10 @@ type Snapshot = {
   session: { id: string; status: string; meetingId: string | null } | null;
 };
 
+const POLL_MS = 400;
+/** Máximo de pedaços na fila (~1,2 s cada) para o som ficar perto do tempo real. */
+const MAX_QUEUE = 2;
+
 function base64ToBlob(base64: string, mimeType: string) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -120,11 +124,16 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
         queueRef.current.push(url);
         setChunksHeard((n) => n + 1);
       }
+      // Ao vivo: se acumulou atraso, descarta o mais antigo e fica com os últimos pedaços.
+      while (queueRef.current.length > MAX_QUEUE) {
+        const dropped = queueRef.current.shift();
+        if (dropped) URL.revokeObjectURL(dropped);
+      }
       void playNext();
     };
 
     void tick();
-    const timer = window.setInterval(() => void tick(), 1200);
+    const timer = window.setInterval(() => void tick(), POLL_MS);
     return () => {
       cancelled = true;
       window.clearInterval(timer);

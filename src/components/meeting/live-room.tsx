@@ -10,6 +10,8 @@ import { TranscriptSegmentCard } from "@/components/meeting/transcript-segment";
 import { UploadQueueStatus } from "@/components/meeting/upload-queue-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useRegisterListenStream } from "@/hooks/listen-stream-context";
 import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioUploadQueue } from "@/hooks/use-audio-upload-queue";
@@ -54,6 +56,7 @@ export function LiveRoom({
   translationEnabled: boolean;
   partDurationMs?: number;
 }) {
+  const [playTranslationAudio, setPlayTranslationAudio] = useState(true);
   const capture = useAudioCapture({
     source: audioSource,
     recordingEnabled,
@@ -67,7 +70,7 @@ export function LiveRoom({
     languageB,
     translationEnabled,
     muted: capture.muted || capture.phase === "paused",
-    playTranslationAudio: true,
+    playTranslationAudio,
   });
   const uploads = useAudioUploadQueue({
     meetingId,
@@ -223,6 +226,21 @@ export function LiveRoom({
       </header>
 
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-4">
+        {translationEnabled ? (
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-card px-4 py-3">
+            <div>
+              <Label htmlFor="play-translation-audio">Voz da tradução (OpenAI)</Label>
+              <p className="text-xs text-muted-foreground">
+                Desligue para não ouvir a voz traduzida. Legendas e microfone continuam.
+              </p>
+            </div>
+            <Switch
+              id="play-translation-audio"
+              checked={playTranslationAudio}
+              onCheckedChange={setPlayTranslationAudio}
+            />
+          </div>
+        ) : null}
         <p
           role="status"
           className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-6 text-muted-foreground"
