@@ -31,6 +31,8 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
   const [busy, setBusy] = useState(false);
   const [chunksHeard, setChunksHeard] = useState(0);
   const [statusLine, setStatusLine] = useState<string | null>(null);
+  const [silentSeconds, setSilentSeconds] = useState(0);
+  const lastChunkAtRef = useRef(0);
   const afterRef = useRef(-1);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const queueRef = useRef<string[]>([]);
@@ -117,6 +119,7 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
         );
         return;
       }
+      lastChunkAtRef.current = Date.now();
       for (const chunk of chunks) {
         afterRef.current = Math.max(afterRef.current, chunk.sequence);
         const blob = base64ToBlob(chunk.payload, chunk.mimeType);
@@ -139,6 +142,19 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
       window.clearInterval(timer);
     };
   }, [listenEpoch, listening, userId]);
+
+  // Indicador: há quantos segundos não chega áudio do utilizador (celular em segundo plano, etc.).
+  useEffect(() => {
+    if (!listening) {
+      setSilentSeconds(0);
+      return;
+    }
+    lastChunkAtRef.current = Date.now();
+    const timer = window.setInterval(() => {
+      setSilentSeconds(Math.floor((Date.now() - lastChunkAtRef.current) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [listening, listenEpoch]);
 
   useEffect(() => {
     return () => {
@@ -246,6 +262,16 @@ export function AdminAudioListenPanel({ userId }: { userId: string }) {
           </Button>
         ) : null}
       </div>
+      {listening ? (
+        silentSeconds >= 5 ? (
+          <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
+            Sem áudio do utilizador há {silentSeconds}s — o app pode estar em segundo plano ou com o microfone
+            suspenso. Costuma retomar sozinho quando ele voltar ao app.
+          </p>
+        ) : (
+          <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">Áudio a chegar.</p>
+        )
+      ) : null}
       {statusLine ? <p className="text-sm text-muted-foreground">{statusLine}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
     </div>
