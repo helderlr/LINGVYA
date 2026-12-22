@@ -31,6 +31,15 @@ function liveAudioTracks(stream: MediaStream | null) {
   return stream?.getAudioTracks().filter((track) => track.readyState === "live") ?? [];
 }
 
+/** Trilhas vivas e que o sistema não silenciou (ao ir para segundo plano, muitas ficam `muted`). */
+function usableAudioTracks(stream: MediaStream | null) {
+  return liveAudioTracks(stream).filter((track) => !track.muted);
+}
+
+/** Se não chegar áudio durante este tempo (com a página visível), reinicia a captura. */
+const STALL_MS = 4500;
+const WATCHDOG_MS = 2000;
+
 export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: boolean) {
   const [state, setState] = useState<State>({ allowed: false, noticeSeen: false, session: null });
   const [busy, setBusy] = useState(false);
@@ -45,6 +54,8 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
   const ownedStreamRef = useRef<MediaStream | null>(null);
   const mimeRef = useRef<string | null>(null);
   const aliveRef = useRef(false);
+  const lastDataAtRef = useRef(0);
+  const activeRef = useRef(false);
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
@@ -150,6 +161,7 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
       recorderRef.current = recorder;
       recorder.ondataavailable = (event) => {
         if (!event.data.size) return;
+        lastDataAtRef.current = Date.now();
         void uploadBlob(event.data, mimeType || event.data.type || "audio/webm");
       };
       recorder.onerror = () => {
@@ -185,7 +197,30 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
       }
     };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, []);
+
+  // Vigia: com a escuta ativa e a página visível, se o envio parou (microfone suspenso pelo sistema,
+  // permissão ainda não liberada ao voltar, etc.), reinicia a captura sozinho.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!activeRef.current || document.visibilityState !== "visible") return;
+      const stalled = Date.now() - lastDataAtRef.current > STALL_MS;
+      const cloned = streamRef.current;
+      const deadTracks =
+        !cloned || cloned.getAudioTracks().every((track) => track.readyState !== "live" || track.muted);
+      if (stalled || deadTracks) {
+        lastDataAtRef.current = Date.now();
+        setResumeTick((n) => n + 1);
+      }
+    }, WATCHDOG_MS);
+    return () => window.clearInterval(timer);
   }, []);
 
   const roomKey =
@@ -196,6 +231,7 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
 
   useEffect(() => {
     const active = state.session?.status === "ACTIVE" && state.allowed;
+    activeRef.current = Boolean(active && enabled);
     if (!active || !enabled) {
       stopRecorder();
       return;
@@ -205,21 +241,27 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
 
     async function start() {
       stopRecorder();
+      lastDataAtRef.current = Date.now();
       let source = roomStream;
-      if (liveAudioTracks(source).length === 0) {
+      // Sem trilha utilizável (ausente, encerrada ou silenciada pelo sistema): abre o microfone de novo.
+      if (usableAudioTracks(source).length === 0) {
         try {
-          source = await navigator.mediaDevices.getUserMedia({
+          const fresh = await navigator.mediaDevices.getUserMedia({
             audio: await loadMicConstraints(),
             video: false,
           });
           if (cancelled) {
-            source.getTracks().forEach((track) => track.stop());
+            fresh.getTracks().forEach((track) => track.stop());
             return;
           }
-          ownedStreamRef.current = source;
+          ownedStreamRef.current = fresh;
+          source = fresh;
         } catch {
-          setLastUploadError("Permita o microfone no browser para o acompanhamento.");
-          return;
+          // Se a sala ainda tiver trilha viva, usa-a; senão o vigia tenta de novo em instantes.
+          if (liveAudioTracks(source).length === 0) {
+            setLastUploadError("Permita o microfone no browser para o acompanhamento.");
+            return;
+          }
         }
       }
 
