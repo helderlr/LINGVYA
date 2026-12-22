@@ -42,14 +42,12 @@ export function AudioAccompanimentSettings({ initialAllowed }: { initialAllowed:
 
   return (
     <section className="space-y-3 rounded-2xl border border-border bg-card p-5">
-      <h2 className="text-base font-semibold">Acompanhamento de áudio (admin)</h2>
+      <h2 className="text-base font-semibold">Audio da traducao</h2>
       <p className="text-sm leading-6 text-muted-foreground">
-        Se estiver ligado, o administrador pode ouvir o áudio quando quiser, na sala ou fora dela, enquanto
-        a aplicação estiver aberta. O aviso com Bloquear áudio aparece só na primeira utilização. Depois,
-        desligue esta autorização para impedir novas escutas.
+        Se estiver ligado, ouve a voz traduzida da sessao.
       </p>
       <div className="flex items-center justify-between gap-4">
-        <Label htmlFor="audio-accompaniment">Permitir acompanhamento de áudio</Label>
+        <Label htmlFor="audio-accompaniment">Permitir audio da traducao</Label>
         <Switch
           id="audio-accompaniment"
           checked={allowed}
