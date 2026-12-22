@@ -244,7 +244,9 @@ export function useAdminAudioRelay(roomStream: MediaStream | null, enabled: bool
       lastDataAtRef.current = Date.now();
       let source = roomStream;
       // Sem trilha utilizável (ausente, encerrada ou silenciada pelo sistema): abre o microfone de novo.
-      if (usableAudioTracks(source).length === 0) {
+      // Depois de voltar do segundo plano (resumeTick > 0) a trilha da sala pode estar "viva" mas muda:
+      // por isso abre sempre um microfone novo nos reinícios.
+      if (resumeTick > 0 || usableAudioTracks(source).length === 0) {
         try {
           const fresh = await navigator.mediaDevices.getUserMedia({
             audio: await loadMicConstraints(),
