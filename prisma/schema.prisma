@@ -109,6 +109,16 @@ model User {
   adminSpeechRate                Float             @default(1)
   /// "auto" | "male" | "female"
   adminSpeechVoice               String            @default("auto")
+  /// Opt-in separado: admin pode ver a localização do utilizador enquanto a autorização estiver ativa.
+  adminLocationAllowed           Boolean           @default(false)
+  /// Admin pediu a localização; expira se o painel do admin deixar de consultar.
+  adminLocationActive            Boolean           @default(false)
+  adminLocationSeenAt            DateTime?
+  locationLatitude               Float?
+  locationLongitude              Float?
+  locationAccuracy               Float?
+  locationUpdatedAt              DateTime?
+  locationError                  String?
   createdAt                    DateTime          @default(now())
   updatedAt                    DateTime          @updatedAt
 

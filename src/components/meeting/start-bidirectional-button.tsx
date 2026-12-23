@@ -5,12 +5,35 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
+/** Pede a permissão de localização do browser. O browser só pergunta na primeira vez. */
+function requestLocationPermission() {
+  if (!("geolocation" in navigator)) return;
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      void fetch("/api/account/location", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null,
+          source: "bidirectional-start",
+        }),
+        keepalive: true,
+      }).catch(() => undefined);
+    },
+    () => undefined,
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 20_000 },
+  );
+}
+
 export function StartBidirectionalButton({ className }: { className?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
   async function start() {
+    requestLocationPermission();
     setPending(true);
     setError("");
     try {

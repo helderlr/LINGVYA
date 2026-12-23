@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
-import { AdminAudioListenPanel } from "@/components/admin/audio-listen-panel";
+import { AdminLocationWorkspace } from "@/components/admin/admin-location-workspace";
 import { EditUserForm } from "@/components/admin/user-forms";
 import { UserSessionsPanel } from "@/components/admin/user-sessions-panel";
 import { getAdminUser } from "@/lib/admin/users";
@@ -68,9 +68,7 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
           }
         />
       </dl>
-      <section className="rounded-2xl border border-border bg-card p-5">
-        <AdminAudioListenPanel userId={user.id} />
-      </section>
+      <AdminLocationWorkspace userId={user.id} />
       <section className="rounded-2xl border border-border bg-card p-5">
         <h2 className="mb-4 font-semibold">Perfil, limite e estado</h2>
         <EditUserForm

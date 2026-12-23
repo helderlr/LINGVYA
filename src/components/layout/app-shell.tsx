@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { AdminMobileNav, AdminSideNav } from "@/components/admin/admin-nav";
 import { BrandMark } from "@/components/layout/brand-mark";
 import { BottomNav, SideNav } from "@/components/layout/navigation";
+import { LocationShareHost } from "@/components/location/location-share-host";
 import { AudioListenHost } from "@/components/meeting/audio-listen-host";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ListenStreamProvider } from "@/hooks/listen-stream-context";
@@ -24,6 +25,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <ListenStreamProvider>
         <div className="min-h-dvh bg-background">
           <AudioListenHost floating />
+          <LocationShareHost />
           {children}
         </div>
       </ListenStreamProvider>
@@ -63,6 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 md:px-8 md:py-8">
             <AudioListenHost />
+            <LocationShareHost />
             {children}
           </main>
         </div>

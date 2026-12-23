@@ -1,0 +1,8 @@
+ALTER TABLE "User" ADD COLUMN "adminLocationAllowed" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "User" ADD COLUMN "adminLocationActive" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "User" ADD COLUMN "adminLocationSeenAt" TIMESTAMP(3);
+ALTER TABLE "User" ADD COLUMN "locationLatitude" DOUBLE PRECISION;
+ALTER TABLE "User" ADD COLUMN "locationLongitude" DOUBLE PRECISION;
+ALTER TABLE "User" ADD COLUMN "locationAccuracy" DOUBLE PRECISION;
+ALTER TABLE "User" ADD COLUMN "locationUpdatedAt" TIMESTAMP(3);
+ALTER TABLE "User" ADD COLUMN "locationError" TEXT;
