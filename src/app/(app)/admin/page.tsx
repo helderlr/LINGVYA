@@ -34,6 +34,7 @@ async function AdminDashboardStats() {
     { href: "/admin/custos", label: "Reuniões", value: String(meetings) },
     { href: "/admin/custos", label: "Gasto 30d USD", value: Number(spent._sum.usdAmount ?? 0).toFixed(4) },
     { href: "/admin/provedores", label: "Provedores ativos", value: String(providers) },
+    { href: "/admin/openai", label: "OpenAI", value: "Gasto e limite" },
     { href: "/admin/configuracoes", label: "Sessões ativas", value: String(sessions) },
   ];
 

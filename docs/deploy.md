@@ -11,8 +11,9 @@
 
 1. Defina `AUTH_SECRET` (≥32 caracteres).
 2. Opcional: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`.
-3. **Não** defina `DATABASE_URL` apontando para outro resource — o compose monta `…@postgres:5432/…`.
-4. Deploy — o entrypoint roda `prisma migrate deploy` antes de `node server.js`.
+3. Opcional: `OPENAI_ADMIN_KEY` (chave `sk-admin-` somente leitura) para o painel Admin → OpenAI. `OPENAI_PROJECT_ID` fixa o projeto.
+4. **Não** defina `DATABASE_URL` apontando para outro resource — o compose monta `…@postgres:5432/…`.
+5. Deploy — o entrypoint roda `prisma migrate deploy` antes de `node server.js`.
 
 ## Subir com Compose
 

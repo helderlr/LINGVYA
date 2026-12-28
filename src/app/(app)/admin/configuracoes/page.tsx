@@ -1,5 +1,6 @@
 import { CONVERSATION_LANGUAGES } from "@/lib/ai/conversation-languages";
 import { SESSION_TTL_MS } from "@/lib/auth/constants";
+import { isOpenAiAdminConfigured } from "@/lib/openai/admin-billing";
 import { areUsageLimitsEnabled, defaultPlanCode } from "@/lib/usage/config";
 
 export default function AdminGeneralSettingsPage() {
@@ -20,6 +21,14 @@ export default function AdminGeneralSettingsPage() {
           value={areUsageLimitsEnabled() ? "ativos (USAGE_LIMITS_ENABLED)" : "desligados"}
         />
         <Item label="Plano padrão" value={defaultPlanCode()} />
+        <Item
+          label="Chave admin OpenAI"
+          value={
+            isOpenAiAdminConfigured()
+              ? "OPENAI_ADMIN_KEY definida (painel OpenAI)"
+              : "defina OPENAI_ADMIN_KEY no servidor para ver gasto e limite"
+          }
+        />
         <Item
           label="Acesso admin"
           value={

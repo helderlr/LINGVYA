@@ -58,6 +58,8 @@ services:
       DATABASE_URL: postgresql://lingvya:lingvya@lingvya_db:5432/lingvya?schema=public
       AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET é obrigatório}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_ADMIN_KEY: ${OPENAI_ADMIN_KEY:-}
+      OPENAI_PROJECT_ID: ${OPENAI_PROJECT_ID:-}
       OPENAI_POST_MEETING_MODEL: ${OPENAI_POST_MEETING_MODEL:-gpt-4o-mini}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-}

@@ -10,6 +10,7 @@ import {
   Users,
   Wallet,
   Waypoints,
+  CircleDollarSign,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -25,6 +26,7 @@ export const ADMIN_NAV: Array<{ href: string; label: string; icon: LucideIcon }>
   { href: "/admin/provedores", label: "Provedores", icon: Waypoints },
   { href: "/admin/parametros", label: "Parâmetros", icon: SlidersHorizontal },
   { href: "/admin/custos", label: "Custos e consumo", icon: Wallet },
+  { href: "/admin/openai", label: "OpenAI", icon: CircleDollarSign },
   { href: "/admin/agendamentos", label: "Agendamentos", icon: CalendarClock },
   { href: "/admin/auditoria", label: "Auditoria", icon: ScrollText },
   { href: "/admin/configuracoes", label: "Configurações gerais", icon: Settings2 },
