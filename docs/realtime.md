@@ -36,7 +36,7 @@ No LINGVYA (um microfone / mix local):
 1. Sessão A→B: saída = idioma B  
 2. Sessão B→A: saída = idioma A  
 
-O modelo tende a não traduzir fala que já está no idioma de saída. Usamos isso para inferir a direção: a sessão que emite `output_transcript` indica a tradução ativa. Se só houver input sem output claro, marcamos incerteza e não inventamos idioma.
+O modelo tende a não traduzir fala que já está no idioma de saída, mas as duas sessões ainda podem emitir transcrição. O cliente guarda o texto de cada sessão separado, descarta a saída que só repete o original e mostra apenas a sessão que traduziu. Se nenhuma tradução clara aparecer, marca incerteza e não inventa idioma.
 
 ## Fallback / limites
 
