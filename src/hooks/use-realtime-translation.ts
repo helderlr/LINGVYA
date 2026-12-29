@@ -7,6 +7,7 @@ import {
   chooseBidirectionalTurn,
   emptyBidirectionalBuffers,
   sessionTurn,
+  takeCompletedBidirectionalTurn,
   type BidirectionalBuffers,
 } from "@/lib/ai/bidirectional-turn";
 import {
@@ -19,8 +20,9 @@ import type { TranscriptSegment, TranslationMode } from "@/types/meeting";
 /** Fecha o balão parcial mais cedo (antes: 2s) para leitura frase a frase. */
 const SILENCE_FLUSH_MS = 900;
 /** Espera a tradução chegar depois da transcrição, sem cortar a frase no meio. */
-const BIDIRECTIONAL_SILENCE_FLUSH_MS = 1400;
-const BIDIRECTIONAL_TRANSLATION_WAIT_MS = 1600;
+const BIDIRECTIONAL_SILENCE_FLUSH_MS = 1100;
+const BIDIRECTIONAL_TRANSLATION_WAIT_MS = 1400;
+const BIDIRECTIONAL_MAX_CHARS = 150;
 /** Segmentos completos (stop/start), não timeslice — evita WebM corrupto no Deepgram/mobile. */
 const STT_SEGMENT_MS = 3000;
 
@@ -201,6 +203,9 @@ export function useRealtimeTranslation(options: Options) {
   const sequenceRef = useRef(0);
   const flushTimerRef = useRef<number | null>(null);
   const flushBuffersRef = useRef<(reason: "silence" | "pause" | "stop") => Promise<void>>(async () => undefined);
+  const sentenceFlushingRef = useRef(false);
+  const sentenceFlushAgainRef = useRef(false);
+  const flushCompletedSentencesRef = useRef<() => Promise<void>>(async () => undefined);
   const connectingRef = useRef(false);
   const engineRef = useRef<Pipeline["engine"] | null>(null);
   const sendQueueRef = useRef(Promise.resolve());
@@ -212,10 +217,79 @@ export function useRealtimeTranslation(options: Options) {
     }
   }, []);
 
+  const commitBidirectionalTurn = useCallback(
+    async (chosen: ReturnType<typeof chooseBidirectionalTurn>, reason: "silence" | "pause" | "stop") => {
+      const segment: TranscriptSegment = {
+        id: `live-${sequenceRef.current}`,
+        sequence: sequenceRef.current,
+        speakerLabel: "Locutor 1",
+        sourceLanguage: chosen.sourceLanguage,
+        targetLanguage: chosen.targetLanguage,
+        sourceText: chosen.sourceText || "(sem texto de origem neste trecho)",
+        translatedText: chosen.translatedText,
+        confidence: chosen.uncertain ? null : 0.7,
+        uncertain: chosen.uncertain,
+        partial: false,
+        startLabel: reason === "stop" ? "fim" : "trecho",
+      };
+      sequenceRef.current += 1;
+      lastSegmentRef.current = segment;
+      lastFlushAtRef.current = Date.now();
+      segmentsRef.current = [...segmentsRef.current, segment];
+      setSegments(segmentsRef.current);
+      if (options.meetingId !== "demo") {
+        try {
+          await persistSegment(options.meetingId, segment);
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
+        }
+      }
+    },
+    [options.meetingId],
+  );
+
+  const flushCompletedSentences = useCallback(async () => {
+    if (options.mode !== "BIDIRECTIONAL") {
+      return;
+    }
+    if (sentenceFlushingRef.current) {
+      sentenceFlushAgainRef.current = true;
+      return;
+    }
+    sentenceFlushingRef.current = true;
+    try {
+      let guard = 0;
+      while (guard < 12) {
+        guard += 1;
+        const taken = takeCompletedBidirectionalTurn(
+          bidirectionalRef.current,
+          options.languageA,
+          options.languageB,
+        );
+        if (!taken) break;
+        bidirectionalRef.current = taken.rest;
+        await commitBidirectionalTurn(taken.turn, "silence");
+      }
+      const partial = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
+      setPartial(partial);
+    } finally {
+      sentenceFlushingRef.current = false;
+      if (sentenceFlushAgainRef.current) {
+        sentenceFlushAgainRef.current = false;
+        await flushCompletedSentencesRef.current();
+      }
+    }
+  }, [commitBidirectionalTurn, options.languageA, options.languageB, options.mode]);
+
+  useEffect(() => {
+    flushCompletedSentencesRef.current = flushCompletedSentences;
+  }, [flushCompletedSentences]);
+
   const flushBuffers = useCallback(
     async (reason: "silence" | "pause" | "stop") => {
       clearFlushTimer();
       if (options.mode === "BIDIRECTIONAL") {
+        await flushCompletedSentences();
         const chosen = chooseBidirectionalTurn(bidirectionalRef.current, options.languageA, options.languageB);
         if (!chosen.sourceText && !chosen.translatedText) {
           return;
@@ -401,7 +475,7 @@ export function useRealtimeTranslation(options: Options) {
         }
       }
     },
-    [clearFlushTimer, options.languageA, options.languageB, options.meetingId, options.mode],
+    [clearFlushTimer, flushCompletedSentences, options.languageA, options.languageB, options.meetingId, options.mode],
   );
 
   useEffect(() => {
@@ -458,7 +532,14 @@ export function useRealtimeTranslation(options: Options) {
         sessionTurn(bidirectionalRef.current, sessionKey).input += delta;
         const partial = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
         setPartial(partial);
-        scheduleFlush();
+        void flushCompletedSentences().then(() => {
+          const rest = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
+          if (rest.source.length >= BIDIRECTIONAL_MAX_CHARS && rest.translation.length >= 8) {
+            void flushBuffersRef.current("silence");
+            return;
+          }
+          scheduleFlush();
+        });
         return;
       }
       buffersRef.current.input += delta;
@@ -472,7 +553,7 @@ export function useRealtimeTranslation(options: Options) {
       }
       scheduleFlush();
     },
-    [flushBuffers, options.languageA, options.languageB, options.mode, scheduleFlush],
+    [flushBuffers, flushCompletedSentences, options.languageA, options.languageB, options.mode, scheduleFlush],
   );
 
   const handleOutputDelta = useCallback(
@@ -481,14 +562,17 @@ export function useRealtimeTranslation(options: Options) {
         sessionTurn(bidirectionalRef.current, sessionKey).output += delta;
         const partial = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
         setPartial(partial);
-        const sourceDone = partial.source.length >= 8 && endsSentence(partial.source);
-        const translationDone = partial.translation.length >= 4 && endsSentence(partial.translation);
-        const tooLong = partial.source.length >= 180 || partial.translation.length >= 180;
-        if ((sourceDone && translationDone) || (tooLong && partial.translation.length >= 8)) {
-          void flushBuffers("silence");
-          return;
-        }
-        scheduleFlush();
+        void flushCompletedSentences().then(() => {
+          const rest = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
+          const tooLong =
+            (rest.source.length >= BIDIRECTIONAL_MAX_CHARS || rest.translation.length >= BIDIRECTIONAL_MAX_CHARS) &&
+            rest.translation.length >= 8;
+          if (tooLong) {
+            void flushBuffersRef.current("silence");
+            return;
+          }
+          scheduleFlush();
+        });
         return;
       }
       buffersRef.current.output += delta;
@@ -503,7 +587,7 @@ export function useRealtimeTranslation(options: Options) {
       }
       scheduleFlush();
     },
-    [flushBuffers, options.languageA, options.languageB, options.mode, scheduleFlush],
+    [flushBuffers, flushCompletedSentences, options.languageA, options.languageB, options.mode, scheduleFlush],
   );
 
   const clearSegmentTimer = useCallback(() => {

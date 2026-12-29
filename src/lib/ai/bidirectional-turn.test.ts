@@ -4,6 +4,8 @@ import {
   chooseBidirectionalTurn,
   emptyBidirectionalBuffers,
   looksLikePassthrough,
+  splitSentences,
+  takeCompletedBidirectionalTurn,
 } from "@/lib/ai/bidirectional-turn";
 
 describe("chooseBidirectionalTurn", () => {
@@ -65,5 +67,24 @@ describe("chooseBidirectionalTurn", () => {
     const turn = chooseBidirectionalTurn(buffers, "en-US", "pt-BR");
     expect(turn.sourceText).toBe("I know, I know");
     expect(turn.translatedText).toBe("Eu sei, eu sei.");
+  });
+
+  it("separa a primeira frase e guarda o restante para o próximo balão", () => {
+    const buffers = emptyBidirectionalBuffers();
+    buffers.a_to_b = {
+      input: "We are just going to talk. Like a real conversation.",
+      output: "Vamos só conversar. Como uma conversa real.",
+    };
+    buffers.b_to_a = {
+      input: "We are just going to talk. Like a real conversation.",
+      output: "We are just going to talk. Like a real conversation.",
+    };
+
+    const taken = takeCompletedBidirectionalTurn(buffers, "en-US", "pt-BR");
+    expect(taken?.turn.sourceText).toBe("We are just going to talk.");
+    expect(taken?.turn.translatedText).toBe("Vamos só conversar.");
+    expect(taken?.rest.a_to_b.input).toBe("Like a real conversation.");
+    expect(taken?.rest.a_to_b.output).toBe("Como uma conversa real.");
+    expect(splitSentences("Just something quiet")).toEqual(["Just something quiet"]);
   });
 });

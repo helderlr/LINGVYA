@@ -2,9 +2,25 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
+import { AdminMeetingDocuments } from "@/components/admin/admin-meeting-documents";
 import { ensureAdmin } from "@/lib/admin/guard";
+import { splitSentences } from "@/lib/ai/bidirectional-turn";
 import { prisma } from "@/lib/db";
 import { formatDuration, formatMeetingDate } from "@/lib/format";
+import { getLatestMinutes, getLatestSummary } from "@/lib/post-meeting/service";
+
+function Lines({ text }: { text: string }) {
+  const lines = splitSentences(text);
+  return (
+    <div className="space-y-1">
+      {lines.map((line, index) => (
+        <p key={`${index}-${line.slice(0, 24)}`} className="text-sm leading-6">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 export default async function AdminMeetingPage({ params }: { params: Promise<{ id: string }> }) {
   await connection();
@@ -20,6 +36,11 @@ export default async function AdminMeetingPage({ params }: { params: Promise<{ i
   if (!meeting) {
     notFound();
   }
+
+  const [summary, minutes] = await Promise.all([
+    getLatestSummary(meeting.userId, meeting.id),
+    getLatestMinutes(meeting.userId, meeting.id),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -46,14 +67,24 @@ export default async function AdminMeetingPage({ params }: { params: Promise<{ i
               <p className="text-xs text-muted-foreground">
                 #{segment.sequence + 1} · {segment.sourceLanguage} → {segment.targetLanguage}
               </p>
-              <p className="mt-2 text-sm">{segment.sourceText}</p>
+              <div className="mt-2">
+                <Lines text={segment.sourceText} />
+              </div>
               {segment.translatedText ? (
-                <p className="mt-2 text-sm text-primary">{segment.translatedText}</p>
+                <div className="mt-2 text-primary">
+                  <Lines text={segment.translatedText} />
+                </div>
               ) : null}
             </li>
           ))}
         </ol>
       )}
+
+      <AdminMeetingDocuments
+        meetingId={meeting.id}
+        initialSummary={summary}
+        initialMinutes={minutes}
+      />
     </div>
   );
 }

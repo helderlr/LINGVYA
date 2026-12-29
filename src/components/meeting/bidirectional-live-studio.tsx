@@ -108,6 +108,7 @@ export function BidirectionalLiveStudio({
   const roomState = roomStateFromCapture(capture.phase, capture.error?.recoverable);
   const lastSynced = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const live = capture.phase === "recording" || capture.phase === "paused";
   const langA = conversationLanguage(languageA);
   const langB = conversationLanguage(languageB);
@@ -181,8 +182,17 @@ export function BidirectionalLiveStudio({
   }, [meetingId, roomState, ui.elapsed]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [realtime.segments.length, realtime.partial.source, realtime.partial.translation]);
+    const list = listRef.current;
+    if (!list) {
+      return;
+    }
+    const follow = () => {
+      list.scrollTop = list.scrollHeight;
+    };
+    follow();
+    const frame = window.requestAnimationFrame(follow);
+    return () => window.cancelAnimationFrame(frame);
+  }, [realtime.segments.length, realtime.partial.source, realtime.partial.translation, view]);
 
   const latestSpoken = realtime.partial.translation || realtime.segments.at(-1)?.translatedText || "";
   const latestLang = realtime.segments.at(-1)?.targetLanguage ?? languageB;
@@ -264,7 +274,7 @@ export function BidirectionalLiveStudio({
   const latestTranslation = realtime.partial.translation || realtime.segments.at(-1)?.translatedText;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#f4f4f6] text-zinc-900">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#f4f4f6] text-zinc-900">
       <header className="flex items-center gap-2 border-b border-zinc-200 bg-white px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <Link href="/historico" className="rounded-full p-2" aria-label="Menu / sair">
           <Menu className="size-5" />
@@ -331,7 +341,7 @@ export function BidirectionalLiveStudio({
         </p>
       ) : null}
 
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 py-4 pb-36">
+      <div ref={listRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-4 pb-36">
         <div className="flex justify-center">
           <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-800">Conversa nos dois sentidos</span>
         </div>

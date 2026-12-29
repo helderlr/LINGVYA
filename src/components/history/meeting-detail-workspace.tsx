@@ -381,7 +381,7 @@ export function MeetingDetailWorkspace({
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 pb-28 md:pb-0">
       <header className="space-y-3">
         <p className="text-sm text-muted-foreground">{formatMeetingDate(startedAt)}</p>
         {editingTitle ? (

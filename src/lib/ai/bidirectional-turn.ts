@@ -173,3 +173,71 @@ export function bidirectionalPartial(buffers: BidirectionalBuffers, languageA: s
     translation: chosen.translatedText,
   };
 }
+
+const LEADING_SENTENCE = /^(.+?[.!?…。！？]["'”’)\]»]*)(?:\s+|$)([\s\S]*)$/u;
+
+export function takeLeadingSentence(text: string): { sentence: string; rest: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const match = LEADING_SENTENCE.exec(trimmed);
+  if (!match?.[1] || match[1].trim().length < 2) return null;
+  return { sentence: match[1].trim(), rest: (match[2] ?? "").trim() };
+}
+
+export function splitSentences(text: string): string[] {
+  const sentences: string[] = [];
+  let rest = text.trim();
+  while (rest) {
+    const part = takeLeadingSentence(rest);
+    if (!part) {
+      sentences.push(rest);
+      break;
+    }
+    sentences.push(part.sentence);
+    rest = part.rest;
+  }
+  return sentences;
+}
+
+function stripLeading(text: string, prefix: string): string {
+  const source = text.trim();
+  const head = prefix.trim();
+  if (!source || !head) return source;
+  if (source.startsWith(head)) return source.slice(head.length).trim();
+  if (source.toLowerCase().startsWith(head.toLowerCase())) return source.slice(head.length).trim();
+  return source;
+}
+
+function stripTurn(turn: SessionTurn, sourceSentence: string, translationSentence: string, translated: boolean): SessionTurn {
+  return {
+    input: stripLeading(turn.input, sourceSentence),
+    output: stripLeading(turn.output, translated ? translationSentence : sourceSentence),
+  };
+}
+
+/** Separa a primeira frase já traduzida e deixa o restante no buffer. */
+export function takeCompletedBidirectionalTurn(
+  buffers: BidirectionalBuffers,
+  languageA: string,
+  languageB: string,
+): { turn: ChosenTurn; rest: BidirectionalBuffers } | null {
+  const chosen = chooseBidirectionalTurn(buffers, languageA, languageB);
+  const sourcePart = takeLeadingSentence(chosen.sourceText);
+  const translationPart = takeLeadingSentence(chosen.translatedText);
+  if (!sourcePart || !translationPart) return null;
+
+  const translatedSession = chosen.direction === "b_to_a" ? "b_to_a" : "a_to_b";
+  return {
+    turn: {
+      ...chosen,
+      sourceText: sourcePart.sentence,
+      translatedText: translationPart.sentence,
+      uncertain: false,
+    },
+    rest: {
+      startedAt: Date.now(),
+      a_to_b: stripTurn(buffers.a_to_b, sourcePart.sentence, translationPart.sentence, translatedSession === "a_to_b"),
+      b_to_a: stripTurn(buffers.b_to_a, sourcePart.sentence, translationPart.sentence, translatedSession === "b_to_a"),
+    },
+  };
+}

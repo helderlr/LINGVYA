@@ -1,5 +1,22 @@
+import { splitSentences } from "@/lib/ai/bidirectional-turn";
 import { languageLabel } from "@/lib/mocks/catalog";
 import type { TranscriptSegment, TranscriptView } from "@/types/meeting";
+
+function SentenceLines({ text }: { text: string }) {
+  const lines = splitSentences(text);
+  if (lines.length <= 1) {
+    return <>{text}</>;
+  }
+  return (
+    <span className="block space-y-2">
+      {lines.map((line, index) => (
+        <span key={`${index}-${line.slice(0, 24)}`} className="block">
+          {line}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export function TranscriptSegmentCard({
   segment,
@@ -34,7 +51,9 @@ export function TranscriptSegmentCard({
         ) : null}
       </header>
       {showOriginal ? (
-        <p className="font-serif text-[1em] leading-7 text-foreground">{segment.sourceText}</p>
+        <p className="font-serif text-[1em] leading-7 text-foreground">
+          <SentenceLines text={segment.sourceText} />
+        </p>
       ) : null}
       {showOriginal && showTranslation ? <div className="my-3 h-px bg-border" /> : null}
       {showTranslation ? (
@@ -48,7 +67,7 @@ export function TranscriptSegmentCard({
             </p>
           ) : (
             <p className="font-serif text-[1em] leading-7 text-foreground">
-              {segment.translatedText}
+              <SentenceLines text={segment.translatedText} />
             </p>
           )}
         </div>
