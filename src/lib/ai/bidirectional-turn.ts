@@ -111,8 +111,9 @@ export function chooseBidirectionalTurn(
 
   const chosen = direction === "b_to_a" ? buffers.b_to_a : buffers.a_to_b;
   const other = direction === "b_to_a" ? buffers.a_to_b : buffers.b_to_a;
-  const sourceText = (chosen.input || other.input).trim();
-  const translated = usableTranslation(chosen) ? chosen.output.trim() : "";
+  const sourceText = (chosen.input.length >= other.input.length ? chosen.input : other.input).trim();
+  // A tradução vem só da sessão do sentido escolhido. A outra sessão costuma repetir o original.
+  const translated = chosen.output.trim() && !looksLikePassthrough(sourceText, chosen.output) ? chosen.output.trim() : "";
   const sourceLanguage = direction === "b_to_a" ? languageB : languageA;
   const targetLanguage = direction === "b_to_a" ? languageA : languageB;
 

@@ -72,7 +72,8 @@ export function BidirectionalLiveStudio({
   const [permissionHint, setPermissionHint] = useState(false);
   // Vozes e microfone: definidos pelo admin para este utilizador.
   const roomSettings = useRoomSettings();
-  const playTranslationAudio = roomSettings.translationVoice;
+  // Enquanto a definição do admin não chega, a voz fica muda para não tocar se estiver desligada.
+  const playTranslationAudio = roomSettings.ready && roomSettings.translationVoice;
   const speechPrefs = {
     realtimeSpeech: roomSettings.speechEnabled,
     speakingRate: roomSettings.speechRate,

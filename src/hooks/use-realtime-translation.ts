@@ -18,8 +18,8 @@ import type { TranscriptSegment, TranslationMode } from "@/types/meeting";
 
 /** Fecha o balão parcial mais cedo (antes: 2s) para leitura frase a frase. */
 const SILENCE_FLUSH_MS = 900;
-/** Na sala bidirecional, espera a frase terminar para não cortar a tradução no meio. */
-const BIDIRECTIONAL_SILENCE_FLUSH_MS = 1800;
+/** Mesmo tempo de antes: a sala bidirecional já traduzia bem com este intervalo. */
+const BIDIRECTIONAL_SILENCE_FLUSH_MS = 900;
 /** Segmentos completos (stop/start), não timeslice — evita WebM corrupto no Deepgram/mobile. */
 const STT_SEGMENT_MS = 3000;
 
@@ -177,6 +177,7 @@ export function useRealtimeTranslation(options: Options) {
   const streamRef = useRef<MediaStream | null>(null);
   const buffersRef = useRef<LiveBuffers>(emptyBuffers(options.mode));
   const bidirectionalRef = useRef<BidirectionalBuffers>(emptyBidirectionalBuffers());
+  const playTranslationAudioRef = useRef(options.playTranslationAudio === true);
   const sequenceRef = useRef(0);
   const flushTimerRef = useRef<number | null>(null);
   const connectingRef = useRef(false);
@@ -326,7 +327,19 @@ export function useRealtimeTranslation(options: Options) {
     (delta: string, sessionKey: string) => {
       if (options.mode === "BIDIRECTIONAL") {
         sessionTurn(bidirectionalRef.current, sessionKey).input += delta;
-        setPartial(bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB));
+        const partial = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
+        setPartial(partial);
+        if (
+          shouldFlushPhrase({
+            input: partial.source,
+            output: partial.translation,
+            startedAt: 0,
+            direction: "uncertain",
+          })
+        ) {
+          void flushBuffers("silence");
+          return;
+        }
         scheduleFlush();
         return;
       }
@@ -350,7 +363,14 @@ export function useRealtimeTranslation(options: Options) {
         sessionTurn(bidirectionalRef.current, sessionKey).output += delta;
         const partial = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
         setPartial(partial);
-        if (partial.translation.length >= 8 && /[.!?…。！？]["'”’)\]»]*\s*$/u.test(partial.translation)) {
+        if (
+          shouldFlushPhrase({
+            input: partial.source,
+            output: partial.translation,
+            startedAt: 0,
+            direction: "uncertain",
+          })
+        ) {
           void flushBuffers("silence");
           return;
         }
@@ -569,7 +589,7 @@ export function useRealtimeTranslation(options: Options) {
           },
         };
 
-        const playAudio = options.playTranslationAudio !== false;
+        const playAudio = playTranslationAudioRef.current;
 
         if (options.mode === "FIXED") {
           const secret = await fetchSecret(options.meetingId, outB);
@@ -606,7 +626,10 @@ export function useRealtimeTranslation(options: Options) {
         }
 
         sessionsRef.current = sessions;
-        sessions.forEach((session) => session.setTrackEnabled(!options.muted));
+        sessions.forEach((session) => {
+          session.setTrackEnabled(!options.muted);
+          session.setRemoteAudioMuted(!playTranslationAudioRef.current);
+        });
         setStatus("live");
       } catch (cause) {
         const code =
@@ -653,7 +676,8 @@ export function useRealtimeTranslation(options: Options) {
   }, [options.muted]);
 
   useEffect(() => {
-    const muted = options.playTranslationAudio === false;
+    playTranslationAudioRef.current = options.playTranslationAudio === true;
+    const muted = options.playTranslationAudio !== true;
     sessionsRef.current.forEach((session) => session.setRemoteAudioMuted(muted));
   }, [options.playTranslationAudio]);
 

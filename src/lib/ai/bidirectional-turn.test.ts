@@ -30,6 +30,18 @@ describe("chooseBidirectionalTurn", () => {
     expect(turn.targetLanguage).toBe("en-US");
   });
 
+  it("mantém a tradução de cada frase, sem repetir a anterior", () => {
+    const first = emptyBidirectionalBuffers();
+    first.a_to_b = { input: "Very simple", output: "Muito simples." };
+    first.b_to_a = { input: "Very simple", output: "Very simple" };
+    expect(chooseBidirectionalTurn(first, "en-US", "pt-BR").translatedText).toBe("Muito simples.");
+
+    const second = emptyBidirectionalBuffers();
+    second.a_to_b = { input: "Very quick", output: "Muito rápido." };
+    second.b_to_a = { input: "Very quick", output: "Very quick" };
+    expect(chooseBidirectionalTurn(second, "en-US", "pt-BR").translatedText).toBe("Muito rápido.");
+  });
+
   it("não trata a repetição do original como tradução", () => {
     expect(looksLikePassthrough("is difficult difficult.", "it's difficult")).toBe(false);
     expect(looksLikePassthrough("It is not easy, right?", "It is not easy, right?")).toBe(true);

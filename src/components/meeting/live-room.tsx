@@ -59,7 +59,7 @@ export function LiveRoom({
 }) {
   // Vozes e microfone: definidos pelo admin para este utilizador.
   const roomSettings = useRoomSettings();
-  const playTranslationAudio = roomSettings.translationVoice;
+  const playTranslationAudio = roomSettings.ready && roomSettings.translationVoice;
   const speechPrefs = {
     realtimeSpeech: roomSettings.speechEnabled,
     speakingRate: roomSettings.speechRate,

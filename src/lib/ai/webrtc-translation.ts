@@ -44,6 +44,7 @@ export async function connectTranslationSession(input: {
   const audioEl = document.createElement("audio");
   audioEl.autoplay = true;
   audioEl.muted = Boolean(input.remoteAudioMuted);
+  audioEl.volume = input.remoteAudioMuted ? 0 : 1;
   audioEl.setAttribute("data-lingvya-realtime", input.key);
 
   pc.ontrack = (event) => {
@@ -126,6 +127,12 @@ export async function connectTranslationSession(input: {
     },
     setRemoteAudioMuted: (muted: boolean) => {
       audioEl.muted = muted;
+      audioEl.volume = muted ? 0 : 1;
+      if (muted) {
+        audioEl.pause();
+      } else {
+        void audioEl.play().catch(() => undefined);
+      }
     },
   };
 }
