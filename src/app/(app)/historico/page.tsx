@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 
 import { HistoryBrowser } from "@/components/history/history-browser";
 import { ensureUser } from "@/lib/auth/session";
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function HistoryPage() {
+  await connection();
   const user = await ensureUser();
   const meetings = await listMeetings(user.id, { limit: 100 });
 

@@ -2,6 +2,7 @@
 
 import { ArrowLeftRight, ArrowRight, Mic, MicOff, Square } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { LevelMeter } from "@/components/meeting/level-meter";
@@ -57,6 +58,7 @@ export function LiveRoom({
   translationEnabled: boolean;
   partDurationMs?: number;
 }) {
+  const router = useRouter();
   // Vozes e microfone: definidos pelo admin para este utilizador.
   const roomSettings = useRoomSettings();
   const playTranslationAudio = roomSettings.ready && roomSettings.translationVoice;
@@ -203,6 +205,15 @@ export function LiveRoom({
       stopTts();
       await realtime.disconnect();
       await capture.stop();
+      if (meetingId !== "demo") {
+        await fetch(`/api/meetings/${meetingId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "COMPLETED" }),
+        }).catch(() => undefined);
+        router.push(`/historico/${meetingId}`);
+        router.refresh();
+      }
     } finally {
       setBusy(false);
     }

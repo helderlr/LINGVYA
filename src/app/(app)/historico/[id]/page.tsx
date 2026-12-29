@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { MeetingDetailWorkspace } from "@/components/history/meeting-detail-workspace";
@@ -27,6 +28,7 @@ export default function MeetingDetailPage({
 }
 
 async function MeetingDetail({ params }: { params: Promise<{ id: string }> }) {
+  await connection();
   const { id } = await params;
   const user = await ensureUser();
 

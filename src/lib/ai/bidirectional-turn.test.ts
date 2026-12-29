@@ -46,4 +46,24 @@ describe("chooseBidirectionalTurn", () => {
     expect(looksLikePassthrough("is difficult difficult.", "it's difficult")).toBe(false);
     expect(looksLikePassthrough("It is not easy, right?", "It is not easy, right?")).toBe(true);
   });
+
+  it("não coloca inglês curto na tradução quando a fala foi em inglês", () => {
+    const buffers = emptyBidirectionalBuffers();
+    buffers.a_to_b = { input: "When the church,", output: "Quando a igreja," };
+    buffers.b_to_a = { input: "When the church,", output: "When the church," };
+
+    const turn = chooseBidirectionalTurn(buffers, "en-US", "pt-BR");
+    expect(turn.translatedText).toBe("Quando a igreja,");
+    expect(turn.targetLanguage).toBe("pt-BR");
+  });
+
+  it("aproveita a tradução mesmo quando o original ainda não chegou nesta sessão", () => {
+    const buffers = emptyBidirectionalBuffers();
+    buffers.a_to_b = { input: "", output: "Eu sei, eu sei." };
+    buffers.b_to_a = { input: "I know, I know", output: "I know, I know" };
+
+    const turn = chooseBidirectionalTurn(buffers, "en-US", "pt-BR");
+    expect(turn.sourceText).toBe("I know, I know");
+    expect(turn.translatedText).toBe("Eu sei, eu sei.");
+  });
 });

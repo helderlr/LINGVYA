@@ -49,8 +49,11 @@ function downloadBlob(filename: string, content: string, mime: string) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
+  anchor.rel = "noopener";
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export function MeetingDetailWorkspace({
@@ -225,6 +228,9 @@ export function MeetingDetailWorkspace({
       if (!response.ok) {
         throw new Error(data.error ?? "Falha na exportação.");
       }
+      if (kind === "transcript" && !(data.transcriptText ?? "").trim()) {
+        throw new Error("Esta reunião ainda não tem transcrição salva para exportar.");
+      }
       const base = title.replace(/[^\w\-]+/g, "_").slice(0, 40) || "reuniao";
       if (kind === "json") {
         downloadBlob(`${base}.json`, JSON.stringify(data.json, null, 2), "application/json");
@@ -277,8 +283,11 @@ export function MeetingDetailWorkspace({
       const match = /filename="([^"]+)"/.exec(disposition);
       anchor.href = url;
       anchor.download = match?.[1] ?? `${artifact}.${format}`;
+      anchor.rel = "noopener";
+      document.body.appendChild(anchor);
       anchor.click();
-      URL.revokeObjectURL(url);
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
       setMessage(`Exportação ${format.toUpperCase()} pronta.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha na exportação.");

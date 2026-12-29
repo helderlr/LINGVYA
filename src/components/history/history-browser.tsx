@@ -52,6 +52,21 @@ export function HistoryBrowser({ meetings: initialMeetings }: { meetings: Meetin
     return () => window.clearTimeout(timer);
   }, [initialMeetings]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/meetings?limit=100")
+      .then(async (response) => {
+        const data = (await response.json()) as { meetings?: MeetingView[] };
+        if (!cancelled && response.ok && data.meetings) {
+          setMeetings(data.meetings);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">

@@ -18,8 +18,9 @@ import type { TranscriptSegment, TranslationMode } from "@/types/meeting";
 
 /** Fecha o balão parcial mais cedo (antes: 2s) para leitura frase a frase. */
 const SILENCE_FLUSH_MS = 900;
-/** Mesmo tempo de antes: a sala bidirecional já traduzia bem com este intervalo. */
-const BIDIRECTIONAL_SILENCE_FLUSH_MS = 900;
+/** Espera a tradução chegar depois da transcrição, sem cortar a frase no meio. */
+const BIDIRECTIONAL_SILENCE_FLUSH_MS = 1400;
+const BIDIRECTIONAL_TRANSLATION_WAIT_MS = 1600;
 /** Segmentos completos (stop/start), não timeslice — evita WebM corrupto no Deepgram/mobile. */
 const STT_SEGMENT_MS = 3000;
 
@@ -124,23 +125,38 @@ async function fetchPipeline(
 }
 
 async function persistSegment(meetingId: string, segment: TranscriptSegment) {
-  await fetch(`/api/meetings/${meetingId}/segments`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      sequence: segment.sequence,
-      sourceText: segment.sourceText,
-      translatedText: segment.translatedText,
-      sourceLanguage: segment.sourceLanguage,
-      targetLanguage: segment.targetLanguage,
-      languageDetectionConfidence: segment.confidence,
-      speakerLabel: segment.speakerLabel,
-      startMs: null,
-      endMs: null,
-      isFinal: true,
-      uncertain: segment.uncertain,
-    }),
-  });
+  let lastError = "Não foi possível salvar o trecho da reunião.";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await fetch(`/api/meetings/${meetingId}/segments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sequence: segment.sequence,
+        sourceText: segment.sourceText,
+        translatedText: segment.translatedText,
+        sourceLanguage: segment.sourceLanguage,
+        targetLanguage: segment.targetLanguage,
+        languageDetectionConfidence: segment.confidence,
+        speakerLabel: segment.speakerLabel,
+        startMs: null,
+        endMs: null,
+        isFinal: true,
+        uncertain: segment.uncertain,
+      }),
+    });
+    if (response.ok) {
+      return;
+    }
+    const data = (await response.json().catch(() => null)) as { error?: string } | null;
+    lastError = data?.error ?? lastError;
+  }
+  throw new Error(lastError);
+}
+
+const SENTENCE_DONE = /[.!?…]["'”’)\]»]*\s*$/u;
+
+function endsSentence(text: string) {
+  return SENTENCE_DONE.test(text.trim());
 }
 
 function emptyBuffers(mode: TranslationMode): LiveBuffers {
@@ -178,8 +194,13 @@ export function useRealtimeTranslation(options: Options) {
   const buffersRef = useRef<LiveBuffers>(emptyBuffers(options.mode));
   const bidirectionalRef = useRef<BidirectionalBuffers>(emptyBidirectionalBuffers());
   const playTranslationAudioRef = useRef(options.playTranslationAudio === true);
+  const lastSegmentRef = useRef<TranscriptSegment | null>(null);
+  const segmentsRef = useRef<TranscriptSegment[]>([]);
+  const lastFlushAtRef = useRef(0);
+  const translationWaitRef = useRef(false);
   const sequenceRef = useRef(0);
   const flushTimerRef = useRef<number | null>(null);
+  const flushBuffersRef = useRef<(reason: "silence" | "pause" | "stop") => Promise<void>>(async () => undefined);
   const connectingRef = useRef(false);
   const engineRef = useRef<Pipeline["engine"] | null>(null);
   const sendQueueRef = useRef(Promise.resolve());
@@ -199,6 +220,95 @@ export function useRealtimeTranslation(options: Options) {
         if (!chosen.sourceText && !chosen.translatedText) {
           return;
         }
+        // A tradução chega depois da transcrição. Espera mais um pouco antes de fechar só com o original.
+        if (
+          reason === "silence" &&
+          chosen.sourceText &&
+          !chosen.translatedText &&
+          !translationWaitRef.current
+        ) {
+          translationWaitRef.current = true;
+          flushTimerRef.current = window.setTimeout(() => {
+            void flushBuffersRef.current("silence");
+          }, BIDIRECTIONAL_TRANSLATION_WAIT_MS);
+          return;
+        }
+        translationWaitRef.current = false;
+
+        const replaceSegment = async (next: TranscriptSegment) => {
+          lastSegmentRef.current = next;
+          lastFlushAtRef.current = Date.now();
+          segmentsRef.current = segmentsRef.current.map((item) => (item.id === next.id ? next : item));
+          bidirectionalRef.current = emptyBidirectionalBuffers();
+          setPartial({ source: "", translation: "" });
+          setSegments(segmentsRef.current);
+          if (options.meetingId !== "demo") {
+            try {
+              await persistSegment(options.meetingId, next);
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
+            }
+          }
+        };
+
+        // A tradução atrasada completa o balão que já tem o original, em vez de criar outro trecho.
+        if (!chosen.sourceText && chosen.translatedText) {
+          const missing = [...segmentsRef.current]
+            .reverse()
+            .find(
+              (item) =>
+                item.sourceText &&
+                item.sourceText !== "(sem texto de origem neste trecho)" &&
+                !item.translatedText.trim(),
+            );
+          if (missing) {
+            await replaceSegment({
+              ...missing,
+              translatedText: chosen.translatedText,
+              uncertain: false,
+              confidence: 0.7,
+            });
+            return;
+          }
+          const previous = lastSegmentRef.current;
+          const recent = previous && Date.now() - lastFlushAtRef.current < 5000;
+          if (previous && recent && previous.translatedText && !endsSentence(previous.translatedText)) {
+            await replaceSegment({
+              ...previous,
+              translatedText: `${previous.translatedText} ${chosen.translatedText}`.trim(),
+              uncertain: false,
+              confidence: 0.7,
+            });
+            return;
+          }
+          // Ainda não há original para este pedaço: segura o texto até a transcrição chegar.
+          if (reason !== "stop") {
+            return;
+          }
+        }
+
+        const previous = lastSegmentRef.current;
+        const recent = previous && Date.now() - lastFlushAtRef.current < 4000;
+        if (
+          previous &&
+          recent &&
+          chosen.sourceText &&
+          !endsSentence(previous.sourceText) &&
+          chosen.sourceText.length < 48
+        ) {
+          await replaceSegment({
+            ...previous,
+            sourceText: `${previous.sourceText} ${chosen.sourceText}`.trim(),
+            translatedText: `${previous.translatedText} ${chosen.translatedText}`.trim(),
+            uncertain: !`${previous.translatedText} ${chosen.translatedText}`.trim(),
+          });
+          return;
+        }
+
+        if (!chosen.sourceText && !chosen.translatedText) {
+          return;
+        }
+
         const segment: TranscriptSegment = {
           id: `live-${sequenceRef.current}`,
           sequence: sequenceRef.current,
@@ -213,12 +323,19 @@ export function useRealtimeTranslation(options: Options) {
           startLabel: reason === "stop" ? "fim" : "trecho",
         };
         sequenceRef.current += 1;
+        lastSegmentRef.current = segment;
+        lastFlushAtRef.current = Date.now();
+        segmentsRef.current = [...segmentsRef.current, segment];
         bidirectionalRef.current = emptyBidirectionalBuffers();
         bidirectionalRef.current.startedAt = Date.now();
         setPartial({ source: "", translation: "" });
-        setSegments((current) => [...current, segment]);
+        setSegments(segmentsRef.current);
         if (options.meetingId !== "demo") {
-          void persistSegment(options.meetingId, segment).catch(() => undefined);
+          try {
+            await persistSegment(options.meetingId, segment);
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
+          }
         }
         return;
       }
@@ -273,14 +390,23 @@ export function useRealtimeTranslation(options: Options) {
       buffersRef.current = emptyBuffers(options.mode);
       buffersRef.current.startedAt = Date.now();
       setPartial({ source: "", translation: "" });
-      setSegments((current) => [...current, segment]);
+      segmentsRef.current = [...segmentsRef.current, segment];
+      setSegments(segmentsRef.current);
 
       if (options.meetingId !== "demo") {
-        void persistSegment(options.meetingId, segment).catch(() => undefined);
+        try {
+          await persistSegment(options.meetingId, segment);
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
+        }
       }
     },
     [clearFlushTimer, options.languageA, options.languageB, options.meetingId, options.mode],
   );
+
+  useEffect(() => {
+    flushBuffersRef.current = flushBuffers;
+  }, [flushBuffers]);
 
   const pushChunkSegment = useCallback(
     (input: {
@@ -308,9 +434,12 @@ export function useRealtimeTranslation(options: Options) {
       };
       sequenceRef.current += 1;
       setPartial({ source: "", translation: "" });
-      setSegments((current) => [...current, segment]);
+      segmentsRef.current = [...segmentsRef.current, segment];
+      setSegments(segmentsRef.current);
       if (options.meetingId !== "demo") {
-        void persistSegment(options.meetingId, segment).catch(() => undefined);
+        void persistSegment(options.meetingId, segment).catch((cause: unknown) => {
+          setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
+        });
       }
     },
     [options.languageA, options.languageB, options.meetingId, options.translationEnabled],
@@ -329,17 +458,6 @@ export function useRealtimeTranslation(options: Options) {
         sessionTurn(bidirectionalRef.current, sessionKey).input += delta;
         const partial = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
         setPartial(partial);
-        if (
-          shouldFlushPhrase({
-            input: partial.source,
-            output: partial.translation,
-            startedAt: 0,
-            direction: "uncertain",
-          })
-        ) {
-          void flushBuffers("silence");
-          return;
-        }
         scheduleFlush();
         return;
       }
@@ -363,14 +481,10 @@ export function useRealtimeTranslation(options: Options) {
         sessionTurn(bidirectionalRef.current, sessionKey).output += delta;
         const partial = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
         setPartial(partial);
-        if (
-          shouldFlushPhrase({
-            input: partial.source,
-            output: partial.translation,
-            startedAt: 0,
-            direction: "uncertain",
-          })
-        ) {
+        const sourceDone = partial.source.length >= 8 && endsSentence(partial.source);
+        const translationDone = partial.translation.length >= 4 && endsSentence(partial.translation);
+        const tooLong = partial.source.length >= 180 || partial.translation.length >= 180;
+        if ((sourceDone && translationDone) || (tooLong && partial.translation.length >= 8)) {
           void flushBuffers("silence");
           return;
         }
@@ -550,6 +664,7 @@ export function useRealtimeTranslation(options: Options) {
       buffersRef.current.startedAt = Date.now();
       bidirectionalRef.current = emptyBidirectionalBuffers();
       bidirectionalRef.current.startedAt = Date.now();
+      translationWaitRef.current = false;
 
       try {
         const pipeline = await fetchPipeline(options.meetingId, options.translationEnabled, options.languageB);

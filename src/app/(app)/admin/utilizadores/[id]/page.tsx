@@ -94,7 +94,7 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
         <ul className="space-y-2 text-sm">
           {user.meetings.map((meeting) => (
             <li key={meeting.id}>
-              <Link href={`/historico/${meeting.id}`} className="text-primary">
+              <Link href={`/admin/reunioes/${meeting.id}`} className="text-primary">
                 {meeting.title}
               </Link>
               <span className="text-muted-foreground">

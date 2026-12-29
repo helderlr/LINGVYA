@@ -23,8 +23,8 @@ export type ChosenTurn = {
 };
 
 const HINTS: Record<string, RegExp> = {
-  pt: /\b(não|nao|porque|difícil|dificil|fácil|facil|você|voce|está|pra|para|uma|com|isso|muito)\b|[ãõáéíóúâêôç]/i,
-  en: /\b(the|is|it|it's|not|easy|difficult|takes|time|you|and|right|this|that|what)\b/i,
+  pt: /\b(não|nao|porque|difícil|dificil|fácil|facil|você|voce|está|pra|para|uma|com|isso|muito|cama|fora|frio|minutos|sei|então|entao)\b|[ãõáéíóúâêôç]/i,
+  en: /\b(the|is|it|it's|not|easy|difficult|takes|time|you|and|right|this|that|what|very|simple|quick|know|but|did|yes|okay|ok|morning|slow|maybe|minutes|church|same|left|bed|warm|cold|understand|after|up|alice|good|was|were)\b/i,
   es: /\b(el|la|los|las|que|por|qué|como|está|una|para)\b|[ñ¿¡]/i,
   fr: /\b(le|la|les|une|des|est|pas|pour|avec|vous)\b|[àâçéèêëîïôùû]/i,
   de: /\b(der|die|das|und|ist|nicht|ein|eine|mit|für)\b|[äöüß]/i,
@@ -61,7 +61,8 @@ export function looksLikePassthrough(input: string, output: string) {
   if (source.includes(translated) || translated.includes(source)) {
     const shorter = Math.min(source.length, translated.length);
     const longer = Math.max(source.length, translated.length);
-    return shorter / longer >= 0.72;
+    // Fragmento do próprio original, inclusive quando a tradução ainda está incompleta.
+    return shorter >= 8 && shorter / longer >= 0.55;
   }
   return false;
 }
@@ -85,7 +86,19 @@ export function guessLanguage(text: string, languageA: string, languageB: string
 function usableTranslation(turn: SessionTurn) {
   const output = turn.output.trim();
   if (!output) return false;
-  return !looksLikePassthrough(turn.input || turn.output, turn.output);
+  // Sem o original desta sessão, ainda não dá para dizer que a saída só repetiu a fala.
+  if (!turn.input.trim()) return true;
+  return !looksLikePassthrough(turn.input, turn.output);
+}
+
+function isRealTranslation(sourceText: string, output: string, languageA: string, languageB: string) {
+  const translated = output.trim();
+  if (!translated) return false;
+  if (sourceText && looksLikePassthrough(sourceText, translated)) return false;
+  const sourceGuess = guessLanguage(sourceText, languageA, languageB);
+  const outputGuess = guessLanguage(translated, languageA, languageB);
+  if (sourceGuess && outputGuess && sourceGuess === outputGuess) return false;
+  return true;
 }
 
 export function chooseBidirectionalTurn(
@@ -109,21 +122,47 @@ export function chooseBidirectionalTurn(
   } else if (spoken === languageA) direction = "a_to_b";
   else if (spoken === languageB) direction = "b_to_a";
 
-  const chosen = direction === "b_to_a" ? buffers.b_to_a : buffers.a_to_b;
-  const other = direction === "b_to_a" ? buffers.a_to_b : buffers.b_to_a;
-  const sourceText = (chosen.input.length >= other.input.length ? chosen.input : other.input).trim();
-  // A tradução vem só da sessão do sentido escolhido. A outra sessão costuma repetir o original.
-  const translated = chosen.output.trim() && !looksLikePassthrough(sourceText, chosen.output) ? chosen.output.trim() : "";
-  const sourceLanguage = direction === "b_to_a" ? languageB : languageA;
-  const targetLanguage = direction === "b_to_a" ? languageA : languageB;
+  const sourceText = (
+    buffers.a_to_b.input.length >= buffers.b_to_a.input.length ? buffers.a_to_b.input : buffers.b_to_a.input
+  ).trim();
+  const sourceGuess = guessLanguage(sourceText, languageA, languageB);
+
+  const candidates: Array<{ direction: TurnDirection; output: string }> = [
+    { direction: "a_to_b", output: buffers.a_to_b.output.trim() },
+    { direction: "b_to_a", output: buffers.b_to_a.output.trim() },
+  ];
+  const real = candidates.filter((item) => isRealTranslation(sourceText, item.output, languageA, languageB));
+
+  let chosenOutput = "";
+  if (real.length === 1) {
+    direction = real[0]!.direction;
+    chosenOutput = real[0]!.output;
+  } else if (real.length > 1) {
+    const preferred =
+      sourceGuess === languageA
+        ? real.find((item) => item.direction === "a_to_b")
+        : sourceGuess === languageB
+          ? real.find((item) => item.direction === "b_to_a")
+          : real.find((item) => item.direction === direction);
+    const picked = preferred ?? real[0]!;
+    direction = picked.direction;
+    chosenOutput = picked.output;
+  } else if (direction !== "uncertain") {
+    const fallback = direction === "b_to_a" ? buffers.b_to_a.output : buffers.a_to_b.output;
+    chosenOutput = isRealTranslation(sourceText, fallback, languageA, languageB) ? fallback.trim() : "";
+  }
+
+  const sourceLanguage =
+    direction === "b_to_a" ? languageB : direction === "a_to_b" ? languageA : (sourceGuess ?? languageA);
+  const targetLanguage = sourceLanguage === languageA ? languageB : languageA;
 
   return {
     direction,
     sourceText,
-    translatedText: translated,
+    translatedText: chosenOutput,
     sourceLanguage,
     targetLanguage,
-    uncertain: direction === "uncertain" || !translated,
+    uncertain: direction === "uncertain" || !chosenOutput,
   };
 }
 

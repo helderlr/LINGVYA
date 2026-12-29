@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 
 import { MeetingList } from "@/components/history/meeting-list";
 import { StartBidirectionalButton } from "@/components/meeting/start-bidirectional-button";
@@ -8,6 +9,7 @@ import { formatDuration } from "@/lib/format";
 import { listMeetings, meetingStatsForUser } from "@/lib/meetings/service";
 
 export default async function DashboardPage() {
+  await connection();
   const user = await ensureUser();
   const [recent, stats] = await Promise.all([
     listMeetings(user.id, { limit: 3 }),
