@@ -87,4 +87,24 @@ describe("chooseBidirectionalTurn", () => {
     expect(taken?.rest.a_to_b.output).toBe("Como uma conversa real.");
     expect(splitSentences("Just something quiet")).toEqual(["Just something quiet"]);
   });
+
+  it("não desloca a tradução quando a outra sessão pontuou diferente", () => {
+    const buffers = emptyBidirectionalBuffers();
+    buffers.a_to_b = {
+      input: "I am ready. What is your favorite time of day?",
+      output: "Eu estou pronto. Qual é a sua época favorita do dia?",
+    };
+    buffers.b_to_a = {
+      input: "I am ready What is your favorite time of day?",
+      output: "I am ready What is your favorite time of day?",
+    };
+
+    const first = takeCompletedBidirectionalTurn(buffers, "en-US", "pt-BR");
+    expect(first?.turn.sourceText).toBe("I am ready.");
+    expect(first?.turn.translatedText).toBe("Eu estou pronto.");
+
+    const second = takeCompletedBidirectionalTurn(first!.rest, "en-US", "pt-BR");
+    expect(second?.turn.sourceText).toBe("What is your favorite time of day?");
+    expect(second?.turn.translatedText).toBe("Qual é a sua época favorita do dia?");
+  });
 });

@@ -208,10 +208,35 @@ function stripLeading(text: string, prefix: string): string {
   return source;
 }
 
-function stripTurn(turn: SessionTurn, sourceSentence: string, translationSentence: string, translated: boolean): SessionTurn {
+function advanceText(text: string, consumed: string, rest: string): string {
+  const current = text.trim();
+  const head = consumed.trim();
+  if (!current) return rest;
+  const stripped = stripLeading(current, head);
+  if (stripped !== current || current.toLowerCase() === head.toLowerCase()) {
+    return stripped;
+  }
+  // A outra sessão pode ter pontuado diferente. Sem avançar, a frase antiga volta e a tradução desloca.
+  if (!rest) return "";
+  const marker = rest.slice(0, Math.min(16, rest.length)).toLowerCase();
+  const index = current.toLowerCase().indexOf(marker);
+  if (index >= 0) return current.slice(index).trim();
+  return rest;
+}
+
+function stripTurn(
+  turn: SessionTurn,
+  sourceSentence: string,
+  translationSentence: string,
+  sourceRest: string,
+  translationRest: string,
+  translated: boolean,
+): SessionTurn {
   return {
-    input: stripLeading(turn.input, sourceSentence),
-    output: stripLeading(turn.output, translated ? translationSentence : sourceSentence),
+    input: advanceText(turn.input, sourceSentence, sourceRest),
+    output: translated
+      ? advanceText(turn.output, translationSentence, translationRest)
+      : advanceText(turn.output, sourceSentence, sourceRest),
   };
 }
 
@@ -236,8 +261,22 @@ export function takeCompletedBidirectionalTurn(
     },
     rest: {
       startedAt: Date.now(),
-      a_to_b: stripTurn(buffers.a_to_b, sourcePart.sentence, translationPart.sentence, translatedSession === "a_to_b"),
-      b_to_a: stripTurn(buffers.b_to_a, sourcePart.sentence, translationPart.sentence, translatedSession === "b_to_a"),
+      a_to_b: stripTurn(
+        buffers.a_to_b,
+        sourcePart.sentence,
+        translationPart.sentence,
+        sourcePart.rest,
+        translationPart.rest,
+        translatedSession === "a_to_b",
+      ),
+      b_to_a: stripTurn(
+        buffers.b_to_a,
+        sourcePart.sentence,
+        translationPart.sentence,
+        sourcePart.rest,
+        translationPart.rest,
+        translatedSession === "b_to_a",
+      ),
     },
   };
 }

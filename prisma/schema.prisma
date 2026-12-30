@@ -94,6 +94,12 @@ model User {
   timezone                     String            @default("America/Sao_Paulo")
   status                       UserAccountStatus @default(ACTIVE)
   lastAccessAt                 DateTime?
+  /// Último sinal do app aberto no navegador ou no celular.
+  appSeenAt                    DateTime?
+  /// true enquanto a tela do app está visível.
+  appVisible                   Boolean           @default(false)
+  /// Caminho aberto no último sinal de uso.
+  appPath                      String?
   /// null = usa o limite do plano
   monthlyMeetingSecondsLimit   Int?
   /// Opt-in: admin pode ouvir o áudio (na sala ou fora dela) enquanto a autorização estiver ativa.

@@ -2,7 +2,6 @@
 
 import { ArrowLeftRight, Menu, Mic, Plus, Volume2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -54,7 +53,6 @@ export function BidirectionalLiveStudio({
   audioSource: AudioSource;
   recordingEnabled: boolean;
 }) {
-  const router = useRouter();
   const [languageA, setLanguageA] = useState(initialA);
   const [languageB, setLanguageB] = useState(initialB);
   const [picker, setPicker] = useState<PickerSide>(null);
@@ -230,8 +228,6 @@ export function BidirectionalLiveStudio({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: "COMPLETED" }),
         }).catch(() => undefined);
-        router.push(`/historico/${meetingId}`);
-        router.refresh();
       }
     } finally {
       setBusy(false);

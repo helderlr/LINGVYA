@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
 import { AdminLocationWorkspace } from "@/components/admin/admin-location-workspace";
+import { AdminPresencePanel } from "@/components/admin/admin-presence-panel";
 import { EditUserForm } from "@/components/admin/user-forms";
 import { UserSessionsPanel } from "@/components/admin/user-sessions-panel";
 import { getAdminUser } from "@/lib/admin/users";
@@ -69,6 +70,7 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
         />
       </dl>
       <AdminLocationWorkspace userId={user.id} />
+      <AdminPresencePanel userId={user.id} />
       <section className="rounded-2xl border border-border bg-card p-5">
         <h2 className="mb-4 font-semibold">Perfil, limite e estado</h2>
         <EditUserForm
