@@ -30,7 +30,9 @@ export async function GET(request: Request, context: RouteContext) {
     }
 
     const userId = await getAdminMeetingOwnerId(id);
-    const result = await exportMeetingDocument(userId, id, artifact, format as ExportFormat);
+    const result = await exportMeetingDocument(userId, id, artifact, format as ExportFormat, {
+      billUser: false,
+    });
     return new Response(new Uint8Array(result.buffer), {
       status: 200,
       headers: {

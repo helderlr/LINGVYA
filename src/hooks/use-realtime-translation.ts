@@ -7,8 +7,9 @@ import {
   chooseBidirectionalTurn,
   emptyBidirectionalBuffers,
   sessionTurn,
-  takeCompletedBidirectionalTurn,
+  syncBidirectionalQueue,
   type BidirectionalBuffers,
+  type QueuedBidirectionalPair,
 } from "@/lib/ai/bidirectional-turn";
 import {
   connectTranslationSession,
@@ -155,12 +156,6 @@ async function persistSegment(meetingId: string, segment: TranscriptSegment) {
   throw new Error(lastError);
 }
 
-const SENTENCE_DONE = /[.!?…]["'”’)\]»]*\s*$/u;
-
-function endsSentence(text: string) {
-  return SENTENCE_DONE.test(text.trim());
-}
-
 function emptyBuffers(mode: TranslationMode): LiveBuffers {
   return {
     input: "",
@@ -206,6 +201,8 @@ export function useRealtimeTranslation(options: Options) {
   const sentenceFlushingRef = useRef(false);
   const sentenceFlushAgainRef = useRef(false);
   const flushCompletedSentencesRef = useRef<() => Promise<void>>(async () => undefined);
+  const bidirectionalQueueRef = useRef<QueuedBidirectionalPair[]>([]);
+  const bidirectionalIdsRef = useRef<string[]>([]);
   const connectingRef = useRef(false);
   const engineRef = useRef<Pipeline["engine"] | null>(null);
   const sendQueueRef = useRef(Promise.resolve());
@@ -217,8 +214,20 @@ export function useRealtimeTranslation(options: Options) {
     }
   }, []);
 
+  const persistLiveSegment = useCallback(
+    async (segment: TranscriptSegment) => {
+      if (options.meetingId === "demo") return;
+      try {
+        await persistSegment(options.meetingId, segment);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
+      }
+    },
+    [options.meetingId],
+  );
+
   const commitBidirectionalTurn = useCallback(
-    async (chosen: ReturnType<typeof chooseBidirectionalTurn>, reason: "silence" | "pause" | "stop") => {
+    async (chosen: QueuedBidirectionalPair, reason: "silence" | "pause" | "stop") => {
       const segment: TranscriptSegment = {
         id: `live-${sequenceRef.current}`,
         sequence: sequenceRef.current,
@@ -227,25 +236,40 @@ export function useRealtimeTranslation(options: Options) {
         targetLanguage: chosen.targetLanguage,
         sourceText: chosen.sourceText || "(sem texto de origem neste trecho)",
         translatedText: chosen.translatedText,
-        confidence: chosen.uncertain ? null : 0.7,
-        uncertain: chosen.uncertain,
+        confidence: chosen.uncertain || !chosen.translatedText ? null : 0.7,
+        uncertain: chosen.uncertain || !chosen.translatedText,
         partial: false,
         startLabel: reason === "stop" ? "fim" : "trecho",
       };
       sequenceRef.current += 1;
       lastSegmentRef.current = segment;
       lastFlushAtRef.current = Date.now();
+      bidirectionalIdsRef.current = [...bidirectionalIdsRef.current, segment.id];
       segmentsRef.current = [...segmentsRef.current, segment];
       setSegments(segmentsRef.current);
-      if (options.meetingId !== "demo") {
-        try {
-          await persistSegment(options.meetingId, segment);
-        } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
-        }
-      }
+      await persistLiveSegment(segment);
+      return segment;
     },
-    [options.meetingId],
+    [persistLiveSegment],
+  );
+
+  const updateBidirectionalSegment = useCallback(
+    async (id: string, translatedText: string) => {
+      const current = segmentsRef.current.find((item) => item.id === id);
+      if (!current) return;
+      const next: TranscriptSegment = {
+        ...current,
+        translatedText,
+        uncertain: !translatedText,
+        confidence: translatedText ? 0.7 : null,
+      };
+      lastSegmentRef.current = next;
+      lastFlushAtRef.current = Date.now();
+      segmentsRef.current = segmentsRef.current.map((item) => (item.id === id ? next : item));
+      setSegments(segmentsRef.current);
+      await persistLiveSegment(next);
+    },
+    [persistLiveSegment],
   );
 
   const flushCompletedSentences = useCallback(async () => {
@@ -258,17 +282,22 @@ export function useRealtimeTranslation(options: Options) {
     }
     sentenceFlushingRef.current = true;
     try {
-      let guard = 0;
-      while (guard < 12) {
-        guard += 1;
-        const taken = takeCompletedBidirectionalTurn(
-          bidirectionalRef.current,
-          options.languageA,
-          options.languageB,
-        );
-        if (!taken) break;
-        bidirectionalRef.current = taken.rest;
-        await commitBidirectionalTurn(taken.turn, "silence");
+      const synced = syncBidirectionalQueue(
+        bidirectionalRef.current,
+        options.languageA,
+        options.languageB,
+        bidirectionalQueueRef.current,
+      );
+      bidirectionalRef.current = synced.buffers;
+      bidirectionalQueueRef.current = synced.queue;
+      for (const index of synced.created) {
+        const item = synced.queue[index];
+        if (item) await commitBidirectionalTurn(item, "silence");
+      }
+      for (const index of synced.updated) {
+        const item = synced.queue[index];
+        const id = bidirectionalIdsRef.current[index];
+        if (item && id) await updateBidirectionalSegment(id, item.translatedText);
       }
       const partial = bidirectionalPartial(bidirectionalRef.current, options.languageA, options.languageB);
       setPartial(partial);
@@ -279,7 +308,13 @@ export function useRealtimeTranslation(options: Options) {
         await flushCompletedSentencesRef.current();
       }
     }
-  }, [commitBidirectionalTurn, options.languageA, options.languageB, options.mode]);
+  }, [
+    commitBidirectionalTurn,
+    options.languageA,
+    options.languageB,
+    options.mode,
+    updateBidirectionalSegment,
+  ]);
 
   useEffect(() => {
     flushCompletedSentencesRef.current = flushCompletedSentences;
@@ -291,13 +326,17 @@ export function useRealtimeTranslation(options: Options) {
       if (options.mode === "BIDIRECTIONAL") {
         await flushCompletedSentences();
         const chosen = chooseBidirectionalTurn(bidirectionalRef.current, options.languageA, options.languageB);
+        const waitingIndex = bidirectionalQueueRef.current.findIndex((item) => !item.translatedText.trim());
+        const waitingId = waitingIndex >= 0 ? bidirectionalIdsRef.current[waitingIndex] : undefined;
+
         if (!chosen.sourceText && !chosen.translatedText) {
           return;
         }
+
         // A tradução chega depois da transcrição. Espera mais um pouco antes de fechar só com o original.
         if (
           reason === "silence" &&
-          chosen.sourceText &&
+          (chosen.sourceText || waitingId) &&
           !chosen.translatedText &&
           !translationWaitRef.current
         ) {
@@ -309,108 +348,65 @@ export function useRealtimeTranslation(options: Options) {
         }
         translationWaitRef.current = false;
 
-        const replaceSegment = async (next: TranscriptSegment) => {
-          lastSegmentRef.current = next;
-          lastFlushAtRef.current = Date.now();
-          segmentsRef.current = segmentsRef.current.map((item) => (item.id === next.id ? next : item));
+        const clearBidirectionalBuffers = () => {
           bidirectionalRef.current = emptyBidirectionalBuffers();
+          bidirectionalRef.current.startedAt = Date.now();
           setPartial({ source: "", translation: "" });
-          setSegments(segmentsRef.current);
-          if (options.meetingId !== "demo") {
-            try {
-              await persistSegment(options.meetingId, next);
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
-            }
-          }
         };
 
-        // A tradução atrasada completa o balão que já tem o original, em vez de criar outro trecho.
-        if (!chosen.sourceText && chosen.translatedText) {
-          const missing = [...segmentsRef.current]
-            .reverse()
-            .find(
-              (item) =>
-                item.sourceText &&
-                item.sourceText !== "(sem texto de origem neste trecho)" &&
-                !item.translatedText.trim(),
-            );
-          if (missing) {
-            await replaceSegment({
-              ...missing,
+        // Tradução sem pontuação, ou atrasada: completa o balão mais antigo que ainda espera.
+        if (chosen.translatedText && waitingId && waitingIndex >= 0) {
+          const queued = bidirectionalQueueRef.current[waitingIndex];
+          if (queued) {
+            bidirectionalQueueRef.current[waitingIndex] = {
+              ...queued,
               translatedText: chosen.translatedText,
               uncertain: false,
-              confidence: 0.7,
-            });
+            };
+          }
+          await updateBidirectionalSegment(waitingId, chosen.translatedText);
+          if (!chosen.sourceText) {
+            clearBidirectionalBuffers();
             return;
           }
-          const previous = lastSegmentRef.current;
-          const recent = previous && Date.now() - lastFlushAtRef.current < 5000;
-          if (previous && recent && previous.translatedText && !endsSentence(previous.translatedText)) {
-            await replaceSegment({
-              ...previous,
-              translatedText: `${previous.translatedText} ${chosen.translatedText}`.trim(),
-              uncertain: false,
-              confidence: 0.7,
-            });
-            return;
-          }
+        } else if (!chosen.sourceText && chosen.translatedText) {
           // Ainda não há original para este pedaço: segura o texto até a transcrição chegar.
           if (reason !== "stop") {
             return;
           }
-        }
-
-        const previous = lastSegmentRef.current;
-        const recent = previous && Date.now() - lastFlushAtRef.current < 4000;
-        if (
-          previous &&
-          recent &&
-          chosen.sourceText &&
-          !endsSentence(previous.sourceText) &&
-          chosen.sourceText.length < 48
-        ) {
-          await replaceSegment({
-            ...previous,
-            sourceText: `${previous.sourceText} ${chosen.sourceText}`.trim(),
-            translatedText: `${previous.translatedText} ${chosen.translatedText}`.trim(),
-            uncertain: !`${previous.translatedText} ${chosen.translatedText}`.trim(),
-          });
-          return;
-        }
-
-        if (!chosen.sourceText && !chosen.translatedText) {
-          return;
-        }
-
-        const segment: TranscriptSegment = {
-          id: `live-${sequenceRef.current}`,
-          sequence: sequenceRef.current,
-          speakerLabel: "Locutor 1",
-          sourceLanguage: chosen.sourceLanguage,
-          targetLanguage: chosen.targetLanguage,
-          sourceText: chosen.sourceText || "(sem texto de origem neste trecho)",
-          translatedText: chosen.translatedText,
-          confidence: chosen.uncertain ? null : 0.7,
-          uncertain: chosen.uncertain,
-          partial: false,
-          startLabel: reason === "stop" ? "fim" : "trecho",
-        };
-        sequenceRef.current += 1;
-        lastSegmentRef.current = segment;
-        lastFlushAtRef.current = Date.now();
-        segmentsRef.current = [...segmentsRef.current, segment];
-        bidirectionalRef.current = emptyBidirectionalBuffers();
-        bidirectionalRef.current.startedAt = Date.now();
-        setPartial({ source: "", translation: "" });
-        setSegments(segmentsRef.current);
-        if (options.meetingId !== "demo") {
-          try {
-            await persistSegment(options.meetingId, segment);
-          } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Não foi possível salvar o trecho.");
+          const lastId = bidirectionalIdsRef.current.at(-1);
+          const last = lastId ? segmentsRef.current.find((item) => item.id === lastId) : undefined;
+          if (lastId && last && !last.translatedText.trim()) {
+            await updateBidirectionalSegment(lastId, chosen.translatedText);
+            clearBidirectionalBuffers();
+            return;
           }
         }
+
+        if (chosen.sourceText) {
+          const created = await commitBidirectionalTurn(
+            {
+              sourceText: chosen.sourceText,
+              translatedText: waitingId ? "" : chosen.translatedText,
+              sourceLanguage: chosen.sourceLanguage,
+              targetLanguage: chosen.targetLanguage,
+              uncertain: waitingId ? true : chosen.uncertain,
+            },
+            reason,
+          );
+          bidirectionalQueueRef.current = [
+            ...bidirectionalQueueRef.current,
+            {
+              sourceText: created.sourceText,
+              translatedText: created.translatedText,
+              sourceLanguage: created.sourceLanguage,
+              targetLanguage: created.targetLanguage,
+              uncertain: created.uncertain,
+            },
+          ];
+        }
+
+        clearBidirectionalBuffers();
         return;
       }
       const buffer = buffersRef.current;
@@ -475,7 +471,16 @@ export function useRealtimeTranslation(options: Options) {
         }
       }
     },
-    [clearFlushTimer, flushCompletedSentences, options.languageA, options.languageB, options.meetingId, options.mode],
+    [
+      clearFlushTimer,
+      commitBidirectionalTurn,
+      flushCompletedSentences,
+      options.languageA,
+      options.languageB,
+      options.meetingId,
+      options.mode,
+      updateBidirectionalSegment,
+    ],
   );
 
   useEffect(() => {

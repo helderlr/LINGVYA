@@ -199,6 +199,130 @@ export function splitSentences(text: string): string[] {
   return sentences;
 }
 
+export type QueuedBidirectionalPair = {
+  sourceText: string;
+  translatedText: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  uncertain: boolean;
+};
+
+function translationSessionKey(direction: TurnDirection): "a_to_b" | "b_to_a" | null {
+  if (direction === "a_to_b" || direction === "b_to_a") return direction;
+  return null;
+}
+
+/** Tira do buffer a frase original já fechada e mantém a tradução ainda não emparelhada. */
+export function consumeSourceSentence(
+  buffers: BidirectionalBuffers,
+  direction: TurnDirection,
+  sentence: string,
+  rest: string,
+): BidirectionalBuffers {
+  const translating = translationSessionKey(direction);
+  const strip = (turn: SessionTurn, key: "a_to_b" | "b_to_a"): SessionTurn => ({
+    input: advanceText(turn.input, sentence, rest),
+    output: translating === key ? turn.output : advanceText(turn.output, sentence, rest),
+  });
+  return {
+    startedAt: Date.now(),
+    a_to_b: strip(buffers.a_to_b, "a_to_b"),
+    b_to_a: strip(buffers.b_to_a, "b_to_a"),
+  };
+}
+
+/** Tira só a frase traduzida já usada no balão que estava esperando. */
+export function consumeTranslationSentence(
+  buffers: BidirectionalBuffers,
+  direction: TurnDirection,
+  sentence: string,
+  rest: string,
+): BidirectionalBuffers {
+  const translating = translationSessionKey(direction);
+  if (!translating) return buffers;
+  const turn = sessionTurn(buffers, translating);
+  const nextTurn = { ...turn, output: advanceText(turn.output, sentence, rest) };
+  return translating === "b_to_a"
+    ? { ...buffers, startedAt: Date.now(), b_to_a: nextTurn }
+    : { ...buffers, startedAt: Date.now(), a_to_b: nextTurn };
+}
+
+/**
+ * Fecha frases originais assim que terminam e entrega cada tradução à frase
+ * mais antiga ainda sem tradução. A tradução atrasada não cai no cartão seguinte.
+ */
+export function syncBidirectionalQueue(
+  buffers: BidirectionalBuffers,
+  languageA: string,
+  languageB: string,
+  queue: QueuedBidirectionalPair[],
+): {
+  buffers: BidirectionalBuffers;
+  queue: QueuedBidirectionalPair[];
+  created: number[];
+  updated: number[];
+} {
+  let current = buffers;
+  const nextQueue = queue.map((item) => ({ ...item }));
+  const created: number[] = [];
+  const updated: number[] = [];
+
+  let guard = 0;
+  while (guard < 24) {
+    guard += 1;
+    const chosen = chooseBidirectionalTurn(current, languageA, languageB);
+    const sourcePart = takeLeadingSentence(chosen.sourceText);
+    if (!sourcePart) break;
+    const before = current;
+    current = consumeSourceSentence(current, chosen.direction, sourcePart.sentence, sourcePart.rest);
+    if (
+      current.a_to_b.input === before.a_to_b.input &&
+      current.b_to_a.input === before.b_to_a.input
+    ) {
+      break;
+    }
+    nextQueue.push({
+      sourceText: sourcePart.sentence,
+      translatedText: "",
+      sourceLanguage: chosen.sourceLanguage,
+      targetLanguage: chosen.targetLanguage,
+      uncertain: true,
+    });
+    created.push(nextQueue.length - 1);
+  }
+
+  guard = 0;
+  while (guard < 24) {
+    guard += 1;
+    const chosen = chooseBidirectionalTurn(current, languageA, languageB);
+    const translationPart = takeLeadingSentence(chosen.translatedText);
+    if (!translationPart) break;
+    const index = nextQueue.findIndex((item) => !item.translatedText.trim());
+    if (index < 0) break;
+    const before = current;
+    current = consumeTranslationSentence(
+      current,
+      chosen.direction,
+      translationPart.sentence,
+      translationPart.rest,
+    );
+    if (
+      current.a_to_b.output === before.a_to_b.output &&
+      current.b_to_a.output === before.b_to_a.output
+    ) {
+      break;
+    }
+    nextQueue[index] = {
+      ...nextQueue[index]!,
+      translatedText: translationPart.sentence,
+      uncertain: false,
+    };
+    updated.push(index);
+  }
+
+  return { buffers: current, queue: nextQueue, created, updated };
+}
+
 function stripLeading(text: string, prefix: string): string {
   const source = text.trim();
   const head = prefix.trim();

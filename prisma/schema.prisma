@@ -70,6 +70,7 @@ enum MinutesStatus {
 enum ShareArtifactType {
   MINUTES
   SUMMARY
+  TRANSCRIPT
 }
 
 enum UsageUnit {

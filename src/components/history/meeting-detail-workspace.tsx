@@ -43,17 +43,35 @@ type MinutesView = {
   createdAt: string;
 };
 
-function downloadBlob(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
+async function readErrorMessage(response: Response, fallback: string) {
+  const data = (await response.json().catch(() => null)) as { error?: string } | null;
+  return data?.error ?? fallback;
+}
+
+async function saveDownload(filename: string, blob: Blob) {
+  const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
+  const shareData = { files: [file], title: filename };
+  if (typeof navigator.canShare === "function" && navigator.canShare(shareData)) {
+    try {
+      await navigator.share(shareData);
+      return;
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") {
+        return;
+      }
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
   anchor.rel = "noopener";
+  anchor.target = "_blank";
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 export function MeetingDetailWorkspace({
@@ -107,7 +125,7 @@ export function MeetingDetailWorkspace({
     }>
   >([]);
   const [createdShareUrl, setCreatedShareUrl] = useState<string | null>(null);
-  const [shareArtifact, setShareArtifact] = useState<"MINUTES" | "SUMMARY">("MINUTES");
+  const [shareArtifact, setShareArtifact] = useState<"MINUTES" | "SUMMARY" | "TRANSCRIPT">("MINUTES");
   const [shareHours, setShareHours] = useState(72);
 
   const roomHref = useMemo(() => {
@@ -217,36 +235,43 @@ export function MeetingDetailWorkspace({
     setBusy(`export-${kind}`);
     setError(null);
     try {
-      const response = await fetch(`/api/meetings/${meetingId}/export`);
-      const data = (await response.json()) as {
+      const response = await fetch(`/api/meetings/${meetingId}/export`, {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const data = (await response.json().catch(() => null)) as {
         error?: string;
         transcriptText?: string;
         summary?: SummaryView | null;
         minutes?: MinutesView | null;
         json?: unknown;
-      };
-      if (!response.ok) {
-        throw new Error(data.error ?? "Falha na exportação.");
+      } | null;
+      if (!response.ok || !data) {
+        throw new Error(data?.error ?? "Falha na exportação.");
       }
       if (kind === "transcript" && !(data.transcriptText ?? "").trim()) {
         throw new Error("Esta reunião ainda não tem transcrição salva para exportar.");
       }
       const base = title.replace(/[^\w\-]+/g, "_").slice(0, 40) || "reuniao";
       if (kind === "json") {
-        downloadBlob(`${base}.json`, JSON.stringify(data.json, null, 2), "application/json");
+        await saveDownload(
+          `${base}.json`,
+          new Blob([JSON.stringify(data.json, null, 2)], { type: "application/json" }),
+        );
       } else if (kind === "transcript") {
-        downloadBlob(`${base}-transcricao.txt`, data.transcriptText ?? "", "text/plain;charset=utf-8");
+        await saveDownload(
+          `${base}-transcricao.txt`,
+          new Blob([data.transcriptText ?? ""], { type: "text/plain;charset=utf-8" }),
+        );
       } else if (kind === "summary") {
-        downloadBlob(
+        await saveDownload(
           `${base}-resumo.txt`,
-          data.summary?.text ?? "Sem resumo gerado.\n",
-          "text/plain;charset=utf-8",
+          new Blob([data.summary?.text ?? "Sem resumo gerado.\n"], { type: "text/plain;charset=utf-8" }),
         );
       } else if (kind === "minutes") {
-        downloadBlob(
+        await saveDownload(
           `${base}-ata.txt`,
-          data.minutes?.renderedText ?? "Sem ata gerada.\n",
-          "text/plain;charset=utf-8",
+          new Blob([data.minutes?.renderedText ?? "Sem ata gerada.\n"], { type: "text/plain;charset=utf-8" }),
         );
       } else if (kind === "copy-summary") {
         await navigator.clipboard.writeText(data.summary?.text ?? "");
@@ -269,25 +294,30 @@ export function MeetingDetailWorkspace({
     setBusy(`doc-${format}-${artifact}`);
     setError(null);
     try {
-      const response = await fetch(
-        `/api/meetings/${meetingId}/export/${format}?artifact=${artifact}`,
-      );
+      const exportUrl = `/api/meetings/${meetingId}/export/${format}?artifact=${artifact}`;
+      const response = await fetch(exportUrl, {
+        credentials: "include",
+        cache: "no-store",
+      });
       if (!response.ok) {
-        const data = (await response.json()) as { error?: string };
-        throw new Error(data.error ?? "Falha na exportação.");
+        throw new Error(await readErrorMessage(response, "Falha na exportação."));
       }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
       const disposition = response.headers.get("Content-Disposition") ?? "";
       const match = /filename="([^"]+)"/.exec(disposition);
-      anchor.href = url;
-      anchor.download = match?.[1] ?? `${artifact}.${format}`;
-      anchor.rel = "noopener";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      const filename = match?.[1] ?? `${artifact}.${format}`;
+      if (window.matchMedia?.("(pointer: coarse)").matches) {
+        const anchor = document.createElement("a");
+        anchor.href = exportUrl;
+        anchor.download = filename;
+        anchor.rel = "noopener";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setMessage(`Exportação ${format.toUpperCase()} pronta.`);
+        return;
+      }
+      const blob = await response.blob();
+      await saveDownload(filename, blob);
       setMessage(`Exportação ${format.toUpperCase()} pronta.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha na exportação.");
@@ -678,8 +708,8 @@ export function MeetingDetailWorkspace({
               Compartilhamento privado
             </h2>
             <p className="text-xs text-muted-foreground">
-              Somente o artefato escolhido (resumo ou ata). Áudio e transcrição completa ficam de
-              fora. O token nunca é armazenado em claro.
+              O link mostra só o artefato escolhido: balões, resumo ou ata. O áudio fica de fora.
+              O token nunca é armazenado em claro.
             </p>
           </div>
           <Button type="button" variant="outline" onClick={() => void refreshShareLinks()}>
@@ -692,10 +722,13 @@ export function MeetingDetailWorkspace({
             <select
               className="h-11 w-full rounded-xl border border-input bg-card px-3"
               value={shareArtifact}
-              onChange={(event) => setShareArtifact(event.target.value as "MINUTES" | "SUMMARY")}
+              onChange={(event) =>
+                setShareArtifact(event.target.value as "MINUTES" | "SUMMARY" | "TRANSCRIPT")
+              }
             >
               <option value="MINUTES">Ata</option>
               <option value="SUMMARY">Resumo</option>
+              <option value="TRANSCRIPT">Balões</option>
             </select>
           </label>
           <label className="space-y-1 text-sm">

@@ -3,21 +3,32 @@ export function SharedArtifactView({
 }: {
   artifact: {
     meetingTitle: string;
-    artifactType: "SUMMARY" | "MINUTES";
+    artifactType: "SUMMARY" | "MINUTES" | "TRANSCRIPT";
     expiresAt: string;
     scopeNote: string;
     summary: { text: string; version: number } | null;
     minutes: { renderedText: string; version: number } | null;
+    transcriptText?: string | null;
   };
 }) {
   const body =
     artifact.artifactType === "SUMMARY"
       ? artifact.summary?.text ?? ""
-      : artifact.minutes?.renderedText ?? "";
+      : artifact.artifactType === "TRANSCRIPT"
+        ? artifact.transcriptText ?? ""
+        : artifact.minutes?.renderedText ?? "";
   const version =
     artifact.artifactType === "SUMMARY"
       ? artifact.summary?.version
-      : artifact.minutes?.version;
+      : artifact.artifactType === "MINUTES"
+        ? artifact.minutes?.version
+        : null;
+  const label =
+    artifact.artifactType === "SUMMARY"
+      ? "Resumo"
+      : artifact.artifactType === "TRANSCRIPT"
+        ? "Balões"
+        : "Ata";
 
   return (
     <article className="space-y-6">
@@ -25,7 +36,7 @@ export function SharedArtifactView({
         <p className="text-sm font-medium text-primary">LINGVYA · link privado</p>
         <h1 className="font-serif text-4xl tracking-tight">{artifact.meetingTitle}</h1>
         <p className="text-sm text-muted-foreground">
-          {artifact.artifactType === "SUMMARY" ? "Resumo" : "Ata"}
+          {label}
           {version ? ` · versão ${version}` : ""} · expira em{" "}
           {new Date(artifact.expiresAt).toLocaleString("pt-BR")}
         </p>

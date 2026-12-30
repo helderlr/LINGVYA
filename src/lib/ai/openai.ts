@@ -27,6 +27,15 @@ export function requireOpenAiApiKey(): string {
   return key;
 }
 
+export async function requireResolvedOpenAiApiKey(): Promise<string> {
+  const key = await resolveOpenAiApiKey();
+  if (!key) {
+    throw new Error("OPENAI_NOT_CONFIGURED");
+  }
+  getEnv();
+  return key;
+}
+
 export function safetyIdentifierForUser(userId: string): string {
   return createHash("sha256").update(`lingvya:${userId}`).digest("hex").slice(0, 64);
 }

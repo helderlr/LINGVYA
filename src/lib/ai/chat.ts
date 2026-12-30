@@ -1,4 +1,4 @@
-import { getOpenAiApiKey, requireOpenAiApiKey, safetyIdentifierForUser } from "@/lib/ai/openai";
+import { requireResolvedOpenAiApiKey, safetyIdentifierForUser } from "@/lib/ai/openai";
 
 const OPENAI_BASE = "https://api.openai.com/v1";
 
@@ -14,10 +14,7 @@ export async function createStructuredChatCompletion<T>(input: {
   schema: Record<string, unknown>;
   model?: string;
 }): Promise<{ data: T; model: string; usage?: { promptTokens?: number; completionTokens?: number } }> {
-  if (!getOpenAiApiKey()) {
-    throw new Error("OPENAI_NOT_CONFIGURED");
-  }
-  const apiKey = requireOpenAiApiKey();
+  const apiKey = await requireResolvedOpenAiApiKey();
   const model = input.model ?? getPostMeetingModel();
 
   const response = await fetch(`${OPENAI_BASE}/chat/completions`, {

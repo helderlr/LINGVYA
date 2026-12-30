@@ -5,6 +5,7 @@ import {
   emptyBidirectionalBuffers,
   looksLikePassthrough,
   splitSentences,
+  syncBidirectionalQueue,
   takeCompletedBidirectionalTurn,
 } from "@/lib/ai/bidirectional-turn";
 
@@ -106,5 +107,34 @@ describe("chooseBidirectionalTurn", () => {
     const second = takeCompletedBidirectionalTurn(first!.rest, "en-US", "pt-BR");
     expect(second?.turn.sourceText).toBe("What is your favorite time of day?");
     expect(second?.turn.translatedText).toBe("Qual é a sua época favorita do dia?");
+  });
+
+  it("não cola a tradução atrasada na frase seguinte", () => {
+    const buffers = emptyBidirectionalBuffers();
+    buffers.a_to_b = {
+      input:
+        "So whether you are cooking right now, driving your car, lying in bed, or maybe sitting at your desk pretending to work. We know you.",
+      output: "Você está no carro, na cama, ou talvez sentado à sua mesa, fingindo trabalhar?",
+    };
+    buffers.b_to_a = {
+      input:
+        "So whether you are cooking right now, driving your car, lying in bed, or maybe sitting at your desk pretending to work. We know you.",
+      output:
+        "So whether you are cooking right now, driving your car, lying in bed, or maybe sitting at your desk pretending to work. We know you.",
+    };
+
+    const first = syncBidirectionalQueue(buffers, "en-US", "pt-BR", []);
+    expect(first.queue).toHaveLength(2);
+    expect(first.queue[0]?.sourceText).toContain("pretending to work.");
+    expect(first.queue[0]?.translatedText).toBe(
+      "Você está no carro, na cama, ou talvez sentado à sua mesa, fingindo trabalhar?",
+    );
+    expect(first.queue[1]?.sourceText).toBe("We know you.");
+    expect(first.queue[1]?.translatedText).toBe("");
+
+    first.buffers.a_to_b.output = `${first.buffers.a_to_b.output} Sabemos quem você é.`.trim();
+    const second = syncBidirectionalQueue(first.buffers, "en-US", "pt-BR", first.queue);
+    expect(second.queue[1]?.sourceText).toBe("We know you.");
+    expect(second.queue[1]?.translatedText).toBe("Sabemos quem você é.");
   });
 });

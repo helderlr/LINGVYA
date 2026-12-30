@@ -19,6 +19,12 @@ describe("share links", () => {
     });
     expect(ok.success).toBe(true);
 
+    const transcript = createShareLinkSchema.safeParse({
+      artifactType: "TRANSCRIPT",
+      expiresInHours: 24,
+    });
+    expect(transcript.success).toBe(true);
+
     const bad = createShareLinkSchema.safeParse({
       artifactType: "AUDIO",
       expiresInHours: 24,

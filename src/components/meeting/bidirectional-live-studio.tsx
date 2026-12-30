@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, Menu, Mic, Plus, Volume2 } from "lucide-react";
+import { ArrowLeftRight, Menu, Mic, Plus, Share2, Volume2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -70,6 +70,7 @@ export function BidirectionalLiveStudio({
   });
   const [busy, setBusy] = useState(false);
   const [permissionHint, setPermissionHint] = useState(false);
+  const [shareNote, setShareNote] = useState<string | null>(null);
   // Vozes e microfone: definidos pelo admin para este utilizador.
   const roomSettings = useRoomSettings();
   // Enquanto a definição do admin não chega, a voz fica muda para não tocar se estiver desligada.
@@ -267,7 +268,71 @@ export function BidirectionalLiveStudio({
     setLanguageB(languageA);
   }
 
-  const latestTranslation = realtime.partial.translation || realtime.segments.at(-1)?.translatedText;
+  const waitingIndex = realtime.segments.findIndex((segment) => !segment.translatedText.trim());
+  const liveTranslation = realtime.partial.translation;
+  const partialTranslation =
+    waitingIndex >= 0 ? "" : liveTranslation;
+  const latestTranslation = liveTranslation || realtime.segments.at(-1)?.translatedText;
+
+  function bubblesText() {
+    const lines = realtime.segments.map((segment, index) => {
+      const translation =
+        segment.translatedText.trim() ||
+        (index === waitingIndex ? liveTranslation : "");
+      return [`#${index + 1}`, segment.sourceText, translation].filter(Boolean).join("\n");
+    });
+    if (realtime.partial.source || partialTranslation) {
+      lines.push(
+        [`#${realtime.segments.length + 1}`, realtime.partial.source, partialTranslation]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }
+    return lines.join("\n\n").trim();
+  }
+
+  async function shareBubbles() {
+    const text = bubblesText();
+    if (!text) {
+      setShareNote("Ainda não há balões para compartilhar.");
+      return;
+    }
+    setShareNote(null);
+    let url = "";
+    if (meetingId !== "demo") {
+      try {
+        const response = await fetch(`/api/meetings/${meetingId}/share-links`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ artifactType: "TRANSCRIPT", expiresInHours: 72 }),
+        });
+        const data = (await response.json()) as { path?: string; error?: string };
+        if (response.ok && data.path) {
+          url = `${window.location.origin}${data.path}`;
+        }
+      } catch {
+        url = "";
+      }
+    }
+    const payload = url ? `${text}\n\n${url}` : text;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: title || "Tradução bidirecional", text: payload, url: url || undefined });
+        setShareNote(url ? "Balões compartilhados com link privado." : "Balões compartilhados.");
+        return;
+      }
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") {
+        return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(payload);
+      setShareNote(url ? "Texto e link copiados." : "Texto dos balões copiado.");
+    } catch {
+      setShareNote(url || "Não foi possível compartilhar agora.");
+    }
+  }
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#f4f4f6] text-zinc-900">
@@ -276,6 +341,9 @@ export function BidirectionalLiveStudio({
           <Menu className="size-5" />
         </Link>
         <h1 className="flex-1 truncate text-center text-sm font-semibold">{title || "Nova conversa"}</h1>
+        <button type="button" className="rounded-full p-2" aria-label="Compartilhar balões" onClick={() => void shareBubbles()}>
+          <Share2 className="size-5" />
+        </button>
         <button type="button" className="rounded-full p-2" aria-label="Configurações" onClick={() => setSettingsOpen(true)}>
           <Plus className="size-5" />
         </button>
@@ -336,6 +404,11 @@ export function BidirectionalLiveStudio({
           {realtime.error}
         </p>
       ) : null}
+      {shareNote ? (
+        <p role="status" className="mx-3 mt-3 rounded-2xl bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          {shareNote}
+        </p>
+      ) : null}
 
       <div ref={listRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-4 pb-36">
         <div className="flex justify-center">
@@ -352,14 +425,18 @@ export function BidirectionalLiveStudio({
           <div className="grid grid-cols-2 gap-2">
             <BubbleColumn
               segments={realtime.segments}
-              partial={realtime.partial}
+              partial={{ source: realtime.partial.source, translation: partialTranslation }}
+              waitingIndex={waitingIndex}
+              liveTranslation={liveTranslation}
               side="original"
               showSpeech={settings.showSpeechButton}
               onSpeak={(text, lang) => tts.speakForced(text, lang)}
             />
             <BubbleColumn
               segments={realtime.segments}
-              partial={realtime.partial}
+              partial={{ source: realtime.partial.source, translation: partialTranslation }}
+              waitingIndex={waitingIndex}
+              liveTranslation={liveTranslation}
               side="translation"
               showSpeech={settings.showSpeechButton}
               onSpeak={(text, lang) => tts.speakForced(text, lang)}
@@ -367,16 +444,21 @@ export function BidirectionalLiveStudio({
           </div>
         ) : (
           <>
-            {realtime.segments.map((segment) => (
+            {realtime.segments.map((segment, index) => (
               <ConversationPair
                 key={segment.id}
-                segment={segment}
+                segment={{
+                  ...segment,
+                  translatedText:
+                    segment.translatedText.trim() ||
+                    (index === waitingIndex ? liveTranslation : ""),
+                }}
                 view={view}
                 showSpeech={settings.showSpeechButton}
                 onSpeak={(text, lang) => tts.speakForced(text, lang)}
               />
             ))}
-            {realtime.partial.source || realtime.partial.translation ? (
+            {realtime.partial.source || partialTranslation ? (
               <ConversationPair
                 segment={{
                   id: "partial",
@@ -385,7 +467,7 @@ export function BidirectionalLiveStudio({
                   sourceLanguage: languageA,
                   targetLanguage: languageB,
                   sourceText: realtime.partial.source || "…",
-                  translatedText: realtime.partial.translation,
+                  translatedText: partialTranslation,
                   confidence: null,
                   uncertain: false,
                   partial: true,
@@ -517,32 +599,40 @@ function ConversationPair({
 function BubbleColumn({
   segments,
   partial,
+  waitingIndex,
+  liveTranslation,
   side,
   showSpeech,
   onSpeak,
 }: {
   segments: TranscriptSegment[];
   partial: { source: string; translation: string };
+  waitingIndex: number;
+  liveTranslation: string;
   side: "original" | "translation";
   showSpeech: boolean;
   onSpeak: (text: string, lang: string) => void;
 }) {
   return (
     <div className="space-y-2">
-      {segments.map((segment) => (
-        <Bubble
-          key={`${side}-${segment.id}`}
-          text={side === "original" ? segment.sourceText : segment.translatedText}
-          tone={side === "original" ? "source" : "target"}
-          showSpeech={showSpeech}
-          onSpeak={() =>
-            onSpeak(
-              side === "original" ? segment.sourceText : segment.translatedText,
-              side === "original" ? segment.sourceLanguage : segment.targetLanguage,
-            )
-          }
-        />
-      ))}
+      {segments.map((segment, index) => {
+        const translatedText =
+          segment.translatedText.trim() || (index === waitingIndex ? liveTranslation : "");
+        return (
+          <Bubble
+            key={`${side}-${segment.id}`}
+            text={side === "original" ? segment.sourceText : translatedText}
+            tone={side === "original" ? "source" : "target"}
+            showSpeech={showSpeech}
+            onSpeak={() =>
+              onSpeak(
+                side === "original" ? segment.sourceText : translatedText,
+                side === "original" ? segment.sourceLanguage : segment.targetLanguage,
+              )
+            }
+          />
+        );
+      })}
       {(side === "original" ? partial.source : partial.translation) ? (
         <Bubble
           text={side === "original" ? partial.source : partial.translation}

@@ -2,7 +2,7 @@ import type { MeetingMinutes, MeetingSummary, MinutesStatus } from "@prisma/clie
 import { Prisma } from "@prisma/client";
 
 import { createStructuredChatCompletion, getPostMeetingModel } from "@/lib/ai/chat";
-import { getOpenAiApiKey } from "@/lib/ai/openai";
+import { resolveOpenAiApiKey } from "@/lib/ai/openai";
 import { prisma } from "@/lib/db";
 import { formatDuration, formatMeetingDate } from "@/lib/format";
 import { getMeetingForUser, MeetingError } from "@/lib/meetings/service";
@@ -240,9 +240,9 @@ export async function listMinutesVersions(userId: string, meetingId: string) {
 }
 
 export async function generateSummary(userId: string, meetingId: string) {
-  if (!getOpenAiApiKey()) {
+  if (!(await resolveOpenAiApiKey())) {
     throw new PostMeetingError(
-      "OPENAI_API_KEY não está configurada. Não é possível gerar o resumo.",
+      "A chave da OpenAI não está configurada nos provedores. Não é possível gerar o resumo.",
       "OPENAI_NOT_CONFIGURED",
     );
   }
@@ -262,7 +262,7 @@ export async function generateSummary(userId: string, meetingId: string) {
   } catch (error) {
     if (error instanceof Error && error.message === "OPENAI_NOT_CONFIGURED") {
       throw new PostMeetingError(
-        "OPENAI_API_KEY não está configurada. Não é possível gerar o resumo.",
+        "A chave da OpenAI não está configurada nos provedores. Não é possível gerar o resumo.",
         "OPENAI_NOT_CONFIGURED",
       );
     }
@@ -302,9 +302,9 @@ export async function generateSummary(userId: string, meetingId: string) {
 }
 
 export async function generateMinutes(userId: string, meetingId: string) {
-  if (!getOpenAiApiKey()) {
+  if (!(await resolveOpenAiApiKey())) {
     throw new PostMeetingError(
-      "OPENAI_API_KEY não está configurada. Não é possível gerar a ata.",
+      "A chave da OpenAI não está configurada nos provedores. Não é possível gerar a ata.",
       "OPENAI_NOT_CONFIGURED",
     );
   }
@@ -330,7 +330,7 @@ export async function generateMinutes(userId: string, meetingId: string) {
   } catch (error) {
     if (error instanceof Error && error.message === "OPENAI_NOT_CONFIGURED") {
       throw new PostMeetingError(
-        "OPENAI_API_KEY não está configurada. Não é possível gerar a ata.",
+        "A chave da OpenAI não está configurada nos provedores. Não é possível gerar a ata.",
         "OPENAI_NOT_CONFIGURED",
       );
     }

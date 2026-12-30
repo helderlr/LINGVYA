@@ -10,6 +10,7 @@ import {
   serializeMinutes,
   serializeSummary,
 } from "@/lib/post-meeting/service";
+import { renderTranscriptText } from "@/lib/post-meeting/render";
 import {
   assertCanCreateShareLink,
   recordUsageEvent,
@@ -93,6 +94,13 @@ export async function createShareLink(userId: string, meetingId: string, raw: un
     }
     artifactId = summary.id;
     artifactVersion = summary.version;
+  } else if (parsed.data.artifactType === "TRANSCRIPT") {
+    const count = await prisma.transcriptSegment.count({
+      where: { meetingId: meeting.id, isFinal: true },
+    });
+    if (count === 0) {
+      throw new ShareError("Ainda não há balões salvos para compartilhar.", "ARTIFACT_MISSING");
+    }
   } else {
     const minutes = await getLatestMinutes(userId, meetingId);
     if (!minutes) {
@@ -208,6 +216,26 @@ export async function resolveSharedArtifact(token: string) {
     },
   });
 
+  if (link.artifactType === "TRANSCRIPT") {
+    const segments = await prisma.transcriptSegment.findMany({
+      where: { meetingId: link.meetingId, isFinal: true },
+      orderBy: { sequence: "asc" },
+    });
+    if (segments.length === 0) {
+      throw new ShareError("Transcrição indisponível.", "ARTIFACT_MISSING");
+    }
+    return {
+      meetingTitle: link.meeting.title,
+      artifactType: "TRANSCRIPT" as const,
+      expiresAt: link.expiresAt.toISOString(),
+      summary: null,
+      minutes: null,
+      transcriptText: renderTranscriptText(segments),
+      scopeNote:
+        "Este link expõe os balões da transcrição e da tradução. O áudio não está incluído.",
+    };
+  }
+
   if (link.artifactType === "SUMMARY") {
     const row = link.artifactId
       ? await prisma.meetingSummary.findFirst({
@@ -226,6 +254,7 @@ export async function resolveSharedArtifact(token: string) {
       expiresAt: link.expiresAt.toISOString(),
       summary: serializeSummary(row),
       minutes: null,
+      transcriptText: null,
       scopeNote:
         "Este link expõe somente o resumo selecionado. Áudio e transcrição completa não estão incluídos.",
     };
@@ -249,6 +278,7 @@ export async function resolveSharedArtifact(token: string) {
     expiresAt: link.expiresAt.toISOString(),
     summary: null,
     minutes: serializeMinutes(row),
+    transcriptText: null,
     scopeNote:
       "Este link expõe somente a ata selecionada. Áudio e transcrição completa não estão incluídos.",
   };

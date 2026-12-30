@@ -51,17 +51,21 @@ export async function exportMeetingDocument(
   meetingId: string,
   artifact: ExportArtifact,
   format: ExportFormat,
+  options?: { billUser?: boolean },
 ) {
-  try {
-    await assertCanExport(userId);
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "LIMIT_EXCEEDED") {
-      throw new ExportError(
-        error instanceof Error ? error.message : "Limite de exportação.",
-        "LIMIT_EXCEEDED",
-      );
+  const billUser = options?.billUser !== false;
+  if (billUser) {
+    try {
+      await assertCanExport(userId);
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "LIMIT_EXCEEDED") {
+        throw new ExportError(
+          error instanceof Error ? error.message : "Limite de exportação.",
+          "LIMIT_EXCEEDED",
+        );
+      }
+      throw error;
     }
-    throw error;
   }
 
   const meeting = await getMeetingForUser(userId, meetingId);
@@ -81,19 +85,21 @@ export async function exportMeetingDocument(
       ? await buildPdfBuffer({ title, subtitle, body, footerNote })
       : await buildDocxBuffer({ title, subtitle, body, footerNote });
 
-  await recordUsageEvent({
-    userId,
-    meetingId,
-    eventType: "export",
-    quantity: 1,
-    unit: "COUNT",
-    metadata: { artifact, format },
-  });
+  if (billUser) {
+    await recordUsageEvent({
+      userId,
+      meetingId,
+      eventType: "export",
+      quantity: 1,
+      unit: "COUNT",
+      metadata: { artifact, format },
+    });
+  }
   await writeAuditLog({
     userId,
     meetingId,
     action: `export.${format}`,
-    metadata: { artifact },
+    metadata: { artifact, billed: billUser },
   });
 
   const safe = meeting.title.replace(/[^\w\-]+/g, "_").slice(0, 40) || "reuniao";

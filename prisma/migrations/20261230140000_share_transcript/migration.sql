@@ -1,0 +1,1 @@
+ALTER TYPE "ShareArtifactType" ADD VALUE 'TRANSCRIPT';
